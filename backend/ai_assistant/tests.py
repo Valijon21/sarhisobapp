@@ -1,0 +1,110 @@
+import datetime
+
+from django.contrib.auth import get_user_model
+from django.utils import timezone
+from rest_framework import status
+from rest_framework.test import APITestCase
+
+from ai_assistant.models import AIConversation, AIMessage
+from reminders.models import Reminder
+from tasks.models import Task
+
+User = get_user_model()
+
+
+class AIAssistantAPITests(APITestCase):
+    def setUp(self):
+        # Users
+        self.user1 = User.objects.create_user(username="user1", email="user1@example.com", password="password123")  # nosec
+        self.user2 = User.objects.create_user(username="user2", email="user2@example.com", password="password123")  # nosec
+
+        # Conversational state
+        self.conv_user1 = AIConversation.objects.create(user=self.user1)
+        self.conv_user2 = AIConversation.objects.create(user=self.user2)
+
+    def test_chat_creates_new_conversation_and_saves_messages(self):
+        self.client.force_authenticate(user=self.user1)
+        # Without conversation_id
+        res = self.client.post("/api/v1/ai/chat/", {"message": "Bugun rejam qanday?"}, format="json")
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+
+        conv_id = res.data["conversation_id"]
+        self.assertTrue(AIConversation.objects.filter(id=conv_id, user=self.user1).exists())
+
+        # Verify messages logged
+        messages = AIMessage.objects.filter(conversation_id=conv_id)
+        self.assertEqual(len(messages), 2)  # User prompt + Assistant reply
+        self.assertEqual(messages[0].sender, AIMessage.SenderType.USER)
+        self.assertEqual(messages[0].text, "Bugun rejam qanday?")
+        self.assertEqual(messages[1].sender, AIMessage.SenderType.ASSISTANT)
+
+    def test_chat_intent_extraction_requires_confirmation(self):
+        self.client.force_authenticate(user=self.user1)
+        # "eslat" triggers CREATE_REMINDER intent in MockAIProvider
+        res = self.client.post(
+            "/api/v1/ai/chat/",
+            {
+                "message": "Ertaga soat 10 da dori ichishni eslat title=Dori_ichish",
+                "conversation_id": self.conv_user1.id,
+            },
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertTrue(res.data["requires_confirmation"])
+        self.assertEqual(res.data["pending_action"]["intent"], "CREATE_REMINDER")
+        self.assertEqual(res.data["pending_action"]["entities"]["title"], "Dori ichish")
+
+        # Verify no reminder is created in the DB yet!
+        self.assertEqual(Reminder.objects.filter(user=self.user1).count(), 0)
+
+    def test_confirmation_lifecycle_creates_reminder(self):
+        self.client.force_authenticate(user=self.user1)
+        remind_at = timezone.now() + datetime.timedelta(days=1)
+
+        res = self.client.post(
+            "/api/v1/ai/confirm/",
+            {
+                "conversation_id": self.conv_user1.id,
+                "intent": "CREATE_REMINDER",
+                "entities": {"title": "Ertangi majlis", "remind_at": remind_at.isoformat()},
+            },
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+
+        # Verify database model was created
+        self.assertEqual(Reminder.objects.filter(user=self.user1).count(), 1)
+        reminder = Reminder.objects.get(user=self.user1)
+        self.assertEqual(reminder.title, "Ertangi majlis")
+
+    def test_confirmation_lifecycle_creates_task(self):
+        self.client.force_authenticate(user=self.user1)
+
+        res = self.client.post(
+            "/api/v1/ai/confirm/",
+            {
+                "conversation_id": self.conv_user1.id,
+                "intent": "CREATE_TASK",
+                "entities": {"title": "Sut sotib olish", "priority": "HIGH"},
+            },
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+
+        # Verify database task created
+        self.assertEqual(Task.objects.filter(user=self.user1).count(), 1)
+        task = Task.objects.get(user=self.user1)
+        self.assertEqual(task.title, "Sut sotib olish")
+
+    def test_confirmation_user_isolation(self):
+        # Authenticated as User 2
+        self.client.force_authenticate(user=self.user2)
+        # Attempt to confirm using User 1's conversation id
+        res = self.client.post(
+            "/api/v1/ai/confirm/",
+            {"conversation_id": self.conv_user1.id, "intent": "CREATE_TASK", "entities": {"title": "Hack"}},
+            format="json",
+        )
+        # Should return 404 since conv_user1 is owned by User 1
+        self.assertEqual(res.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(Task.objects.filter(user=self.user1).count(), 0)

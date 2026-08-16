@@ -1,0 +1,40 @@
+# Virtualenv
+venv/
+.venv/
+env/
+ENV/
+
+# Node
+node_modules/
+frontend/node_modules/
+
+# Cache
+__pycache__/
+*.py[cod]
+*$py.class
+.ruff_cache/
+
+# Local databases / user data
+db.sqlite3
+
+# Log files
+*.log
+test_all.txt
+test_notifications.txt
+test_report.txt
+test_report_final.txt
+test_report_task037.txt
+test_run_new.log
+scan_output.txt
+report.json
+token_out.txt
+
+# Local environment variables
+.env
+backend/.env
+frontend/.env
+*.local
+
+# OS files
+.DS_Store
+Thumbs.db
