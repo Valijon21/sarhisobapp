@@ -2,12 +2,41 @@
   <div class="habits-container">
     <!-- Header -->
     <header class="habits-header">
-      <div class="nav-brand">
-        <router-link to="/" class="back-btn">&larr; Dashboard</router-link>
-        <h1 class="title">Sarhisob Odatlar (Habits)</h1>
+      <div class="logo-area" @click="$router.push('/')">
+        <h1 class="logo">Sarhisob</h1>
+        <span class="badge">Odatlar</span>
       </div>
-      <button class="btn btn-primary" @click="openCreateModal">Yangi odat qo'shish +</button>
+      <div class="navigation-group">
+        <router-link to="/" class="nav-link">Boshqaruv (Dashboard)</router-link>
+        <router-link to="/calendar" class="nav-link">Taqvim (Calendar)</router-link>
+        <router-link to="/habits" class="nav-link">Odatlar (Habits)</router-link>
+        <router-link to="/notes" class="nav-link">Eslatmalar (Notes)</router-link>
+        <router-link to="/ai-assistant" class="nav-link">AI Assistant</router-link>
+        <router-link to="/search" class="nav-link">Qidiruv (Search)</router-link>
+        <router-link to="/analytics" class="nav-link">Statistika (Analytics)</router-link>
+      </div>
+      <button class="btn btn-primary btn-header-action" @click="openCreateModal">Yangi odat +</button>
+
+      <!-- Mobile hamburger toggle button -->
+      <button class="mobile-nav-toggle" @click="mobileMenuOpen = !mobileMenuOpen" aria-label="Menu">
+        <span class="hamburger-bar" :class="{ open: mobileMenuOpen }"></span>
+        <span class="hamburger-bar" :class="{ open: mobileMenuOpen }"></span>
+        <span class="hamburger-bar" :class="{ open: mobileMenuOpen }"></span>
+      </button>
     </header>
+
+    <!-- Mobile Hamburger Menu Overlay -->
+    <div class="mobile-nav-overlay" :class="{ visible: mobileMenuOpen }" @click.self="mobileMenuOpen = false">
+      <nav class="mobile-navigation">
+        <router-link to="/" class="mobile-nav-link" @click="mobileMenuOpen = false">Boshqaruv (Dashboard)</router-link>
+        <router-link to="/calendar" class="mobile-nav-link" @click="mobileMenuOpen = false">Taqvim (Calendar)</router-link>
+        <router-link to="/habits" class="mobile-nav-link" @click="mobileMenuOpen = false">Odatlar (Habits)</router-link>
+        <router-link to="/notes" class="mobile-nav-link" @click="mobileMenuOpen = false">Eslatmalar (Notes)</router-link>
+        <router-link to="/ai-assistant" class="mobile-nav-link" @click="mobileMenuOpen = false">Yordamchi (AI Chat)</router-link>
+        <router-link to="/search" class="mobile-nav-link" @click="mobileMenuOpen = false">Qidiruv (Search)</router-link>
+        <router-link to="/analytics" class="mobile-nav-link" @click="mobileMenuOpen = false">Statistika (Analytics)</router-link>
+      </nav>
+    </div>
 
     <!-- Habits Content -->
     <main class="habits-body">
@@ -168,6 +197,7 @@ export default {
   name: 'HabitsView',
   data() {
     return {
+      mobileMenuOpen: false,
       habits: [],
       loading: false,
       saving: false,
@@ -784,35 +814,131 @@ export default {
   margin-right: auto;
 }
 
+.btn-header-action {
+  margin-left: auto;
+  margin-right: 1.5rem;
+}
+
+/* Mobile Navigation Hamburger button */
+.mobile-nav-toggle {
+  display: none;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 24px;
+  height: 18px;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  padding: 0;
+  z-index: 110;
+}
+.hamburger-bar {
+  width: 100%;
+  height: 2px;
+  background-color: #cbd5e1;
+  border-radius: 2px;
+  transition: all 0.3s ease;
+}
+.hamburger-bar.open:nth-child(1) {
+  transform: translateY(8px) rotate(45deg);
+}
+.hamburger-bar.open:nth-child(2) {
+  opacity: 0;
+}
+.hamburger-bar.open:nth-child(3) {
+  transform: translateY(-8px) rotate(-45deg);
+}
+
+/* Mobile overlay drawer style */
+.mobile-nav-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100dvh;
+  background: rgba(15, 23, 42, 0.95);
+  backdrop-filter: blur(20px);
+  z-index: 100;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.3s ease;
+}
+.mobile-nav-overlay.visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+.mobile-navigation {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  align-items: center;
+  width: 80%;
+  max-width: 320px;
+}
+.mobile-nav-link {
+  text-decoration: none;
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: #cbd5e1;
+  padding: 1rem 2rem;
+  width: 100%;
+  text-align: center;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  transition: all 0.2s ease;
+}
+.mobile-nav-link:hover, .mobile-nav-link.router-link-active, .mobile-nav-link.router-link-exact-active {
+  color: #38bdf8;
+  border-color: rgba(56, 189, 248, 0.3);
+  background: rgba(56, 189, 248, 0.08);
+  box-shadow: 0 0 15px rgba(56, 189, 248, 0.1);
+  transform: translateY(-2px);
+}
+
 /* Responsive Design (Mobile / Tablet) */
 @media (max-width: 1024px) {
   .habits-container {
     margin: 1rem;
     max-width: 100%;
   }
-  .habits-grid {
-    grid-template-columns: repeat(2, 1fr) !important;
+}
+
+@media (max-width: 900px) {
+  .habits-header {
+    padding: 1.2rem 1.5rem;
+  }
+  .navigation-group {
+    display: none;
+  }
+  .mobile-nav-toggle {
+    display: flex;
+  }
+  .btn-header-action {
+    margin-left: auto;
+    margin-right: 1rem;
+  }
+  .habits-container {
+    margin: 0;
+    min-height: 100dvh;
+    border-radius: 0;
+    border: none;
   }
 }
 
 @media (max-width: 768px) {
-  .habits-header {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 1rem;
-    padding: 1rem;
-  }
-  .nav-brand {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.5rem;
-  }
   .stats-grid {
     grid-template-columns: repeat(2, 1fr) !important;
     gap: 1rem !important;
   }
   .habits-body {
     padding: 1rem;
+  }
+  .habits-grid {
+    grid-template-columns: repeat(2, 1fr) !important;
   }
 }
 

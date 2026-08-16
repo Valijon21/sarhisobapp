@@ -1,12 +1,44 @@
 <template>
   <div class="calendar-container">
     <!-- Header: Navigation and View Toggles -->
-    <header class="calendar-header">
-      <div class="nav-brand">
-        <router-link to="/" class="back-btn">&larr; Dashboard</router-link>
-        <h1 class="title">Sarhisob Calendar</h1>
+    <header class="calendar-header-main">
+      <div class="logo-area" @click="$router.push('/')">
+        <h1 class="logo">Sarhisob</h1>
+        <span class="badge">Taqvim</span>
+      </div>
+      <div class="navigation-group">
+        <router-link to="/" class="nav-link">Boshqaruv (Dashboard)</router-link>
+        <router-link to="/calendar" class="nav-link">Taqvim (Calendar)</router-link>
+        <router-link to="/habits" class="nav-link">Odatlar (Habits)</router-link>
+        <router-link to="/notes" class="nav-link">Eslatmalar (Notes)</router-link>
+        <router-link to="/ai-assistant" class="nav-link">AI Assistant</router-link>
+        <router-link to="/search" class="nav-link">Qidiruv (Search)</router-link>
+        <router-link to="/analytics" class="nav-link">Statistika (Analytics)</router-link>
       </div>
 
+      <!-- Mobile hamburger toggle button -->
+      <button class="mobile-nav-toggle" @click="mobileMenuOpen = !mobileMenuOpen" aria-label="Menu">
+        <span class="hamburger-bar" :class="{ open: mobileMenuOpen }"></span>
+        <span class="hamburger-bar" :class="{ open: mobileMenuOpen }"></span>
+        <span class="hamburger-bar" :class="{ open: mobileMenuOpen }"></span>
+      </button>
+    </header>
+
+    <!-- Mobile Hamburger Menu Overlay -->
+    <div class="mobile-nav-overlay" :class="{ visible: mobileMenuOpen }" @click.self="mobileMenuOpen = false">
+      <nav class="mobile-navigation">
+        <router-link to="/" class="mobile-nav-link" @click="mobileMenuOpen = false">Boshqaruv (Dashboard)</router-link>
+        <router-link to="/calendar" class="mobile-nav-link" @click="mobileMenuOpen = false">Taqvim (Calendar)</router-link>
+        <router-link to="/habits" class="mobile-nav-link" @click="mobileMenuOpen = false">Odatlar (Habits)</router-link>
+        <router-link to="/notes" class="mobile-nav-link" @click="mobileMenuOpen = false">Eslatmalar (Notes)</router-link>
+        <router-link to="/ai-assistant" class="mobile-nav-link" @click="mobileMenuOpen = false">Yordamchi (AI Chat)</router-link>
+        <router-link to="/search" class="mobile-nav-link" @click="mobileMenuOpen = false">Qidiruv (Search)</router-link>
+        <router-link to="/analytics" class="mobile-nav-link" @click="mobileMenuOpen = false">Statistika (Analytics)</router-link>
+      </nav>
+    </div>
+
+    <!-- Calendar Subbar Navigation Controls -->
+    <div class="calendar-subbar">
       <div class="nav-controls">
         <button class="icon-btn" @click="navigate(-1)">&larr;</button>
         <button class="nav-btn" @click="setToday">Bugun</button>
@@ -19,7 +51,7 @@
         <button :class="['toggle-btn', { active: currentView === 'week' }]" @click="setView('week')">Hafta</button>
         <button :class="['toggle-btn', { active: currentView === 'day' }]" @click="setView('day')">Kun</button>
       </div>
-    </header>
+    </div>
 
     <!-- Calendar View Areas -->
     <main class="calendar-body">
@@ -165,6 +197,7 @@ export default {
   name: 'CalendarView',
   data() {
     return {
+      mobileMenuOpen: false,
       currentView: 'month',
       currentDate: new Date(),
       weekdayNames: ['Yak', 'Dush', 'Sesh', 'Chor', 'Pay', 'Jum', 'Shan'],
@@ -1083,6 +1116,151 @@ export default {
   margin-right: auto;
 }
 
+/* base header panel layout values */
+.calendar-header-main {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 1.2rem 2.0rem;
+  background: rgba(15, 23, 42, 0.5);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+.logo-area {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  cursor: pointer;
+}
+.logo {
+  font-size: 1.8rem;
+  font-weight: 700;
+  background: linear-gradient(135deg, #38bdf8, #818cf8);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.badge {
+  background: rgba(56, 189, 248, 0.15);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: #38bdf8;
+  padding: 0.2rem 0.6rem;
+  border-radius: 9999px;
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+.navigation-group {
+  display: flex;
+  gap: 0.8rem;
+}
+.nav-link {
+  text-decoration: none;
+  font-size: 0.95rem;
+  color: #cbd5e1;
+  font-weight: 600;
+  padding: 0.5rem 1rem;
+  border-radius: 8px;
+  background: rgba(255,255,255,0.03);
+  border: 1px solid rgba(255,255,255,0.06);
+  transition: all 0.2s;
+}
+.nav-link:hover, .nav-link.router-link-active, .nav-link.router-link-exact-active {
+  background: rgba(56, 189, 248, 0.1);
+  color: #38bdf8;
+  border-color: #38bdf8;
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.1);
+}
+
+/* Calendar Subbar styling */
+.calendar-subbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 1.0rem 2.0rem;
+  border-bottom: 1.5px solid rgba(255, 255, 255, 0.08);
+  background: rgba(15, 23, 42, 0.25);
+  gap: 1.5rem;
+}
+
+/* Mobile Navigation Hamburger button */
+.mobile-nav-toggle {
+  display: none;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 24px;
+  height: 18px;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  padding: 0;
+  z-index: 110;
+}
+.hamburger-bar {
+  width: 100%;
+  height: 2px;
+  background-color: #cbd5e1;
+  border-radius: 2px;
+  transition: all 0.3s ease;
+}
+.hamburger-bar.open:nth-child(1) {
+  transform: translateY(8px) rotate(45deg);
+}
+.hamburger-bar.open:nth-child(2) {
+  opacity: 0;
+}
+.hamburger-bar.open:nth-child(3) {
+  transform: translateY(-8px) rotate(-45deg);
+}
+
+/* Mobile overlay drawer style */
+.mobile-nav-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100dvh;
+  background: rgba(15, 23, 42, 0.95);
+  backdrop-filter: blur(20px);
+  z-index: 100;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.3s ease;
+}
+.mobile-nav-overlay.visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+.mobile-navigation {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  align-items: center;
+  width: 80%;
+  max-width: 320px;
+}
+.mobile-nav-link {
+  text-decoration: none;
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: #cbd5e1;
+  padding: 1rem 2rem;
+  width: 100%;
+  text-align: center;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  transition: all 0.2s ease;
+}
+.mobile-nav-link:hover, .mobile-nav-link.router-link-active, .mobile-nav-link.router-link-exact-active {
+  color: #38bdf8;
+  border-color: rgba(56, 189, 248, 0.3);
+  background: rgba(56, 189, 248, 0.08);
+  box-shadow: 0 0 15px rgba(56, 189, 248, 0.1);
+  transform: translateY(-2px);
+}
+
 /* Responsive Styles */
 @media (max-width: 1024px) {
   .calendar-container {
@@ -1091,15 +1269,36 @@ export default {
   }
 }
 
+@media (max-width: 900px) {
+  .calendar-header-main {
+    padding: 1.2rem 1.5rem;
+  }
+  .navigation-group {
+    display: none;
+  }
+  .mobile-nav-toggle {
+    display: flex;
+  }
+  .calendar-subbar {
+    padding: 1.0rem 1.5rem;
+    flex-wrap: wrap;
+    gap: 1rem;
+  }
+  .calendar-container {
+    margin: 0;
+    min-height: 100dvh;
+    border-radius: 0;
+    border: none;
+  }
+}
+
 @media (max-width: 768px) {
-  .calendar-header {
+  .calendar-subbar {
     flex-direction: column;
     align-items: stretch;
-    gap: 1rem;
-    padding: 1rem;
   }
-  .view-nav {
-    justify-content: center;
+  .nav-controls {
+    justify-content: space-between;
   }
   .view-toggles {
     justify-content: center;
@@ -1110,10 +1309,10 @@ export default {
     -webkit-overflow-scrolling: touch;
   }
   .month-view {
-    min-width: 580px; /* Keep cells readable and scrollable on small mobile screens */
+    min-width: 580px;
   }
   .week-view {
-    min-width: 700px; /* Force min-width so week columns are readable and scroll horizontally */
+    min-width: 700px;
   }
   .day-view {
     min-width: 480px;

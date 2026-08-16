@@ -14,11 +14,31 @@
         <router-link to="/ai-assistant" class="nav-link">AI Assistant</router-link>
         <router-link to="/search" class="nav-link">Qidiruv (Search)</router-link>
       </div>
+
+      <!-- Mobile hamburger toggle button -->
+      <button class="mobile-nav-toggle" @click="mobileMenuOpen = !mobileMenuOpen" aria-label="Menu">
+        <span class="hamburger-bar" :class="{ open: mobileMenuOpen }"></span>
+        <span class="hamburger-bar" :class="{ open: mobileMenuOpen }"></span>
+        <span class="hamburger-bar" :class="{ open: mobileMenuOpen }"></span>
+      </button>
     </header>
+
+    <!-- Mobile Hamburger Menu Overlay -->
+    <div class="mobile-nav-overlay" :class="{ visible: mobileMenuOpen }" @click.self="mobileMenuOpen = false">
+      <nav class="mobile-navigation">
+        <router-link to="/" class="mobile-nav-link" @click="mobileMenuOpen = false">Boshqaruv (Dashboard)</router-link>
+        <router-link to="/calendar" class="mobile-nav-link" @click="mobileMenuOpen = false">Taqvim (Calendar)</router-link>
+        <router-link to="/habits" class="mobile-nav-link" @click="mobileMenuOpen = false">Odatlar (Habits)</router-link>
+        <router-link to="/notes" class="mobile-nav-link" @click="mobileMenuOpen = false">Eslatmalar (Notes)</router-link>
+        <router-link to="/ai-assistant" class="mobile-nav-link" @click="mobileMenuOpen = false">Yordamchi (AI Chat)</router-link>
+        <router-link to="/search" class="mobile-nav-link" @click="mobileMenuOpen = false">Qidiruv (Search)</router-link>
+        <router-link to="/analytics" class="mobile-nav-link" @click="mobileMenuOpen = false">Statistika (Analytics)</router-link>
+      </nav>
+    </div>
 
     <!-- Main Container -->
     <main class="analytics-main-container">
-      <div class="analytics-panel card-glass">
+      <div class="analytics-panel">
 
         <!-- Filters header area -->
         <div class="analytics-panel-header">
@@ -231,6 +251,7 @@ export default {
   name: 'AnalyticsView',
   data() {
     return {
+      mobileMenuOpen: false,
       range: 'week',
       stats: null,
       loading: false
@@ -340,10 +361,15 @@ export default {
 
 <style scoped>
 .analytics-page-wrap {
-  min-height: 100vh;
-  background: radial-gradient(circle at 10% 20%, rgb(12, 10, 24) 0%, rgb(2, 1, 5) 90%);
-  color: #f1f3f9;
-  font-family: 'Outfit', sans-serif;
+  min-height: 90vh;
+  margin: 1.5rem auto;
+  max-width: 1200px;
+  background: rgba(30, 41, 59, 0.4);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  border-radius: 20px;
+  backdrop-filter: blur(12px);
+  color: #f8fafc;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
 }
@@ -353,10 +379,9 @@ export default {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 1.5rem 3rem;
-  background: rgba(12, 10, 24, 0.4);
-  backdrop-filter: blur(10px);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  padding: 1.2rem 2.0rem;
+  background: rgba(15, 23, 42, 0.5);
+  border-bottom: 1.5px solid rgba(255, 255, 255, 0.08);
 }
 .logo-area {
   display: flex;
@@ -366,37 +391,41 @@ export default {
 }
 .logo {
   font-size: 1.8rem;
-  font-weight: 800;
-  letter-spacing: -0.5px;
-  background: linear-gradient(135deg, #2dd4bf 0%, #6366f1 100%);
+  font-weight: 700;
+  background: linear-gradient(135deg, #38bdf8, #818cf8);
   -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  color: transparent;
 }
 .badge {
-  background: rgba(45, 212, 191, 0.15);
-  color: #2dd4bf;
-  padding: 0.25rem 0.5rem;
-  border-radius: 6px;
-  font-size: 0.75rem;
-  font-weight: 600;
-  border: 1px solid rgba(45, 212, 191, 0.3);
+  background: rgba(56, 189, 248, 0.15);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: #38bdf8;
+  padding: 0.2rem 0.6rem;
+  border-radius: 9999px;
+  font-size: 0.8rem;
+  font-weight: 500;
 }
 .navigation-group {
   display: flex;
-  gap: 1.5rem;
+  gap: 0.8rem;
 }
 .nav-link {
-  color: #94a3b8;
   text-decoration: none;
   font-size: 0.95rem;
-  font-weight: 500;
-  transition: all 0.3s ease;
+  color: #cbd5e1;
+  font-weight: 600;
   padding: 0.5rem 1rem;
   border-radius: 8px;
+  background: rgba(255,255,255,0.03);
+  border: 1px solid rgba(255,255,255,0.06);
+  transition: all 0.2s;
 }
-.nav-link:hover, .nav-link.router-link-exact-active {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.05);
+.nav-link:hover, .nav-link.router-link-active, .nav-link.router-link-exact-active {
+  background: rgba(56, 189, 248, 0.1);
+  color: #38bdf8;
+  border-color: #38bdf8;
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.1);
 }
 
 /* Main Container Workspace */
@@ -404,26 +433,18 @@ export default {
   flex: 1;
   display: flex;
   justify-content: center;
-  padding: 2rem 3rem;
+  padding: 1.5rem 2.0rem;
   box-sizing: border-box;
 }
 
 .analytics-panel {
   width: 100%;
   max-width: 1000px;
-  min-height: calc(100vh - 180px);
-  padding: 2.5rem;
+  min-height: calc(100vh - 200px);
+  padding: 1.5rem 0rem;
   display: flex;
   flex-direction: column;
   gap: 2rem;
-}
-
-.card-glass {
-  background: rgba(255, 255, 255, 0.01);
-  backdrop-filter: blur(20px);
-  border: 1px solid rgba(255, 255, 255, 0.05);
-  border-radius: 20px;
-  box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
 }
 
 .analytics-panel-header {
@@ -757,42 +778,106 @@ export default {
   font-size: 0.9rem;
 }
 
+/* Mobile Navigation Hamburger button */
+.mobile-nav-toggle {
+  display: none;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 24px;
+  height: 18px;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  padding: 0;
+  z-index: 110;
+}
+.hamburger-bar {
+  width: 100%;
+  height: 2px;
+  background-color: #cbd5e1;
+  border-radius: 2px;
+  transition: all 0.3s ease;
+}
+.hamburger-bar.open:nth-child(1) {
+  transform: translateY(8px) rotate(45deg);
+}
+.hamburger-bar.open:nth-child(2) {
+  opacity: 0;
+}
+.hamburger-bar.open:nth-child(3) {
+  transform: translateY(-8px) rotate(-45deg);
+}
+
+/* Mobile overlay drawer style */
+.mobile-nav-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100dvh;
+  background: rgba(15, 23, 42, 0.95);
+  backdrop-filter: blur(20px);
+  z-index: 100;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.3s ease;
+}
+.mobile-nav-overlay.visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+.mobile-navigation {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  align-items: center;
+  width: 80%;
+  max-width: 320px;
+}
+.mobile-nav-link {
+  text-decoration: none;
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: #cbd5e1;
+  padding: 1rem 2rem;
+  width: 100%;
+  text-align: center;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  transition: all 0.2s ease;
+}
+.mobile-nav-link:hover, .mobile-nav-link.router-link-active, .mobile-nav-link.router-link-exact-active {
+  color: #38bdf8;
+  border-color: rgba(56, 189, 248, 0.3);
+  background: rgba(56, 189, 248, 0.08);
+  box-shadow: 0 0 15px rgba(56, 189, 248, 0.1);
+  transform: translateY(-2px);
+}
+
 /* Responsive Styles */
 @media (max-width: 900px) {
   .analytics-header {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 1rem;
-    padding: 1rem;
-  }
-  .logo-area {
-    justify-content: center;
+    padding: 1.2rem 1.5rem;
   }
   .navigation-group {
-    display: flex;
-    overflow-x: auto;
-    white-space: nowrap;
-    gap: 0.75rem;
-    padding-bottom: 0.5rem;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
-  }
-  .navigation-group::-webkit-scrollbar {
     display: none;
   }
-  .nav-link {
-    flex-shrink: 0;
+  .mobile-nav-toggle {
+    display: flex;
+  }
+  .analytics-page-wrap {
+    margin: 0 !important;
+    min-height: 100dvh;
+    border-radius: 0 !important;
+    border: none;
   }
 }
 
 @media (max-width: 768px) {
-  .analytics-page-wrap {
-    margin: 0 !important;
-    max-width: 100% !important;
-    border-radius: 0 !important;
-    min-height: 100vh;
-    border: none;
-  }
   .analytics-main-container {
     padding: 0.75rem !important;
   }

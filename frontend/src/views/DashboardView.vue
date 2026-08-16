@@ -13,7 +13,27 @@
         <router-link to="/search" class="nav-link">Qidiruv (Search)</router-link>
         <router-link to="/analytics" class="nav-link">Statistika (Analytics)</router-link>
       </div>
+
+      <!-- Mobile hamburger toggle button -->
+      <button class="mobile-nav-toggle" @click="mobileMenuOpen = !mobileMenuOpen" aria-label="Menu">
+        <span class="hamburger-bar" :class="{ open: mobileMenuOpen }"></span>
+        <span class="hamburger-bar" :class="{ open: mobileMenuOpen }"></span>
+        <span class="hamburger-bar" :class="{ open: mobileMenuOpen }"></span>
+      </button>
     </header>
+
+    <!-- Mobile Hamburger Menu Overlay -->
+    <div class="mobile-nav-overlay" :class="{ visible: mobileMenuOpen }" @click.self="mobileMenuOpen = false">
+      <nav class="mobile-navigation">
+        <router-link to="/" class="mobile-nav-link" @click="mobileMenuOpen = false">Boshqaruv (Dashboard)</router-link>
+        <router-link to="/calendar" class="mobile-nav-link" @click="mobileMenuOpen = false">Taqvim (Calendar)</router-link>
+        <router-link to="/habits" class="mobile-nav-link" @click="mobileMenuOpen = false">Odatlar (Habits)</router-link>
+        <router-link to="/notes" class="mobile-nav-link" @click="mobileMenuOpen = false">Eslatmalar (Notes)</router-link>
+        <router-link to="/ai-assistant" class="mobile-nav-link" @click="mobileMenuOpen = false">Yordamchi (AI Chat)</router-link>
+        <router-link to="/search" class="mobile-nav-link" @click="mobileMenuOpen = false">Qidiruv (Search)</router-link>
+        <router-link to="/analytics" class="mobile-nav-link" @click="mobileMenuOpen = false">Statistika (Analytics)</router-link>
+      </nav>
+    </div>
 
     <!-- Main Body -->
     <main class="dashboard-body">
@@ -199,6 +219,7 @@ export default {
   name: 'DashboardView',
   data() {
     return {
+      mobileMenuOpen: false,
       loading: false,
       submitting: false,
       quickTab: 'task',
@@ -864,6 +885,86 @@ export default {
   font-size: 0.75rem;
 }
 
+/* Mobile Navigation Hamburger button */
+.mobile-nav-toggle {
+  display: none;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 24px;
+  height: 18px;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  padding: 0;
+  z-index: 110;
+}
+.hamburger-bar {
+  width: 100%;
+  height: 2px;
+  background-color: #cbd5e1;
+  border-radius: 2px;
+  transition: all 0.3s ease;
+}
+.hamburger-bar.open:nth-child(1) {
+  transform: translateY(8px) rotate(45deg);
+}
+.hamburger-bar.open:nth-child(2) {
+  opacity: 0;
+}
+.hamburger-bar.open:nth-child(3) {
+  transform: translateY(-8px) rotate(-45deg);
+}
+
+/* Mobile overlay drawer style */
+.mobile-nav-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100dvh;
+  background: rgba(15, 23, 42, 0.95);
+  backdrop-filter: blur(20px);
+  z-index: 100;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.3s ease;
+}
+.mobile-nav-overlay.visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+.mobile-navigation {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  align-items: center;
+  width: 80%;
+  max-width: 320px;
+}
+.mobile-nav-link {
+  text-decoration: none;
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: #cbd5e1;
+  padding: 1rem 2rem;
+  width: 100%;
+  text-align: center;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  transition: all 0.2s ease;
+}
+.mobile-nav-link:hover, .mobile-nav-link.router-link-active, .mobile-nav-link.router-link-exact-active {
+  color: #38bdf8;
+  border-color: rgba(56, 189, 248, 0.3);
+  background: rgba(56, 189, 248, 0.08);
+  box-shadow: 0 0 15px rgba(56, 189, 248, 0.1);
+  transform: translateY(-2px);
+}
+
 /* Responsive Design Breakpoints */
 @media (max-width: 1024px) {
   .dashboard-wrap {
@@ -872,55 +973,32 @@ export default {
   }
 }
 
-@media (max-width: 768px) {
+@media (max-width: 900px) {
   .dashboard-header {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 1rem;
-    padding: 1rem;
+    padding: 1.2rem 1.5rem;
   }
-
-  .logo-area {
-    justify-content: center;
-  }
-
   .dashboard-navigation {
-    display: flex;
-    overflow-x: auto;
-    white-space: nowrap;
-    gap: 0.75rem;
-    padding-bottom: 0.5rem;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
-  }
-
-  .dashboard-navigation::-webkit-scrollbar {
     display: none;
   }
-
-  .nav-link {
-    flex-shrink: 0;
+  .mobile-nav-toggle {
+    display: flex;
   }
-
   .dashboard-body {
     padding: 1rem;
   }
-
   .widgets-grid {
     grid-template-columns: 1fr;
     gap: 1.25rem;
   }
-
   .progress-container {
     flex-direction: column;
     align-items: center;
     text-align: center;
     gap: 1.25rem;
   }
-
   .dashboard-wrap {
     margin: 0;
-    min-height: 100vh;
+    min-height: 100dvh;
     border-radius: 0;
     border: none;
   }
