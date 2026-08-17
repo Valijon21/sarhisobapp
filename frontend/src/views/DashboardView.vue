@@ -797,11 +797,20 @@ export default {
   justify-content: space-between;
   align-items: center;
   flex: 1;
+  min-width: 0;
+  gap: 0.8rem;
 }
 
 .item-title {
   font-size: 0.925rem;
   font-weight: 500;
+  text-align: left;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  word-break: break-word;
 }
 
 .completed .item-title {
@@ -1001,6 +1010,20 @@ export default {
     min-height: 100dvh;
     border-radius: 0;
     border: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .widget-card {
+    padding: 1rem;
+  }
+  .quick-row {
+    grid-template-columns: 1fr;
+    gap: 0.6rem;
+  }
+  .progress-container {
+    flex-direction: column;
+    gap: 1rem;
   }
 }
 </style>

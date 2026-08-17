@@ -85,45 +85,108 @@ export const useAuthStore = defineStore('auth', {
     }
 })
 
-// Setup Axios response interceptor for automatic token refresh
+// Helper function to decode JWT client-side and verify expiration
+function isTokenExpired(token) {
+    if (!token) return true
+    try {
+        const base64Url = token.split('.')[1]
+        const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/')
+        const jsonPayload = decodeURIComponent(
+            atob(base64)
+                .split('')
+                .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
+                .join('')
+        )
+        const payload = JSON.parse(jsonPayload)
+        if (payload.exp) {
+            // Buffer to refresh token 10 seconds before it actually expires
+            return payload.exp < Math.floor(Date.now() / 1000) + 10
+        }
+        return false
+    } catch (e) {
+        return true
+    }
+}
+
+let refreshPromise = null
+
+// Setup Axios request interceptor for proactive token refresh and concurrency handling
+axios.interceptors.request.use(
+    async (config) => {
+        // Skip for auth endpoints to prevent loops
+        if (
+            config.url &&
+            (config.url.includes('/api/auth/login/') ||
+                config.url.includes('/api/auth/token/refresh/') ||
+                config.url.includes('/api/auth/verify/'))
+        ) {
+            return config
+        }
+
+        const authStore = useAuthStore()
+
+        // Extract token from configuration header if explicitly passed by view, or get it from store/localStorage
+        let token = null
+        if (config.headers && config.headers['Authorization'] && config.headers['Authorization'].startsWith('Bearer ')) {
+            token = config.headers['Authorization'].substring(7)
+        } else {
+            token = authStore.accessToken || localStorage.getItem('access_token')
+        }
+
+        if (token && isTokenExpired(token)) {
+            const refreshToken = authStore.refreshToken || localStorage.getItem('refresh_token')
+            if (refreshToken) {
+                try {
+                    if (!refreshPromise) {
+                        refreshPromise = axios.post('/api/auth/token/refresh/', {
+                            refresh: refreshToken
+                        }).then((response) => {
+                            const newAccess = response.data.access
+                            authStore.setTokens(newAccess, refreshToken)
+                            refreshPromise = null
+                            return newAccess
+                        }).catch((err) => {
+                            refreshPromise = null;
+                            authStore.clearTokens()
+                            throw err
+                        })
+                    }
+                    const newToken = await refreshPromise
+                    if (!config.headers) {
+                        config.headers = {}
+                    }
+                    config.headers['Authorization'] = `Bearer ${newToken}`
+                } catch (refreshErr) {
+                    return Promise.reject(refreshErr)
+                }
+            }
+        } else if (token) {
+            if (!config.headers) {
+                config.headers = {}
+            }
+            config.headers['Authorization'] = `Bearer ${token}`
+        }
+        return config
+    },
+    (error) => Promise.reject(error)
+)
+
+// Setup Axios response interceptor for fallback session clearing on 401
 axios.interceptors.response.use(
     (response) => response,
     async (error) => {
         const originalRequest = error.config
 
-        // If error is 401, not a login/refresh request, and not retried yet
+        // If error is 401, not a login/refresh request
         if (
             error.response &&
             error.response.status === 401 &&
-            !originalRequest._retry &&
             originalRequest.url &&
             !originalRequest.url.includes('/api/auth/login/') &&
             !originalRequest.url.includes('/api/auth/token/refresh/')
         ) {
-            originalRequest._retry = true
-
-            const refreshToken = localStorage.getItem('refresh_token') || localStorage.getItem('refresh')
-            if (refreshToken) {
-                try {
-                    // Request new access token using refresh token
-                    const response = await axios.post('/api/auth/token/refresh/', {
-                        refresh: refreshToken
-                    })
-
-                    const newAccessToken = response.data.access
-
-                    // Update authentication store status
-                    const authStore = useAuthStore()
-                    authStore.setTokens(newAccessToken, refreshToken)
-
-                    // Retry failed request with new access token
-                    originalRequest.headers['Authorization'] = `Bearer ${newAccessToken}`
-                    return axios(originalRequest)
-                } catch (refreshError) {
-                    const authStore = useAuthStore()
-                    authStore.clearTokens()
-                }
-            }
+            const authStore = useAuthStore()
+            authStore.clearTokens()
         }
         return Promise.reject(error)
     }
