@@ -1,6 +1,6 @@
-# Esindami (NOVA) — Dasturdan Foydalanish Bo'yicha Qo'llanma (User Guide)
+# Sarhisob (NOVA) — Dasturdan Foydalanish Bo'yicha Qo'llanma (User Guide)
 
-**Esindami (NOVA)** — bu shaxsiy vaqtingizni to'g'ri boshqarish, kunlik topshiriqlarni rejalashtirish, foydali odatlarni odat tusiga kiritish va muhim eslatmalarni o'tkazib yubormaslik uchun yaratilgan shaxsiy yordamchingizdir. 
+**Sarhisob (NOVA)** — bu shaxsiy vaqtingizni to'g'ri boshqarish, kunlik topshiriqlarni rejalashtirish, foydali odatlarni odat tusiga kiritish va muhim eslatmalarni o'tkazib yubormaslik uchun yaratilgan shaxsiy yordamchingizdir. 
 
 Ushbu qo'llanma dasturning vizual interfeysidan (ekranlaridan) qanday foydalanishni eng oddiy va tushunarli tilda tushuntirib beradi.
 
@@ -105,7 +105,7 @@ Sozlamalar bo'limida profilingizni o'zingizga qulay moslashtirishingiz mumkin. B
 
 ### 🤖 7.3 Telegram Botni Ulash (Bosqichma-bosqich):
 Dasturga kirmasdan ham eslatmalarni telefoningizdagi Telegram-da olish uchun botni ulang:
-1.  Sozlamalardagi profil sahifangizda ko'rsatilgan telegram bot (@EsindamiBot yoki shu kabi nomdagi bot) havolasini bosing.
+1.  Sozlamalardagi profil sahifangizda ko'rsatilgan telegram bot (@SarhisobBot yoki shu kabi nomdagi bot) havolasini bosing.
 2.  Bot ichiga kirib `/start` buyrug'ini bosing.
 3.  Saytdagi profilingizda yoki sozlamalar sahifasida sizga berilgan maxsus 6 xonali identifikatsiya kodini botga yuboring.
 4.   Ulanish muvaffaqiyatli amalga oshganidan so'ng, sozlamalardagi *"Telegram orqali (Bot eslatmalari)"* tugmasini faollashtiring.
@@ -122,4 +122,4 @@ Dasturga kirmasdan ham eslatmalarni telefoningizdagi Telegram-da olish uchun bot
 *   **Realist bo'ling:** Kunlik topshiriqlarni juda ko'p yozib yubormang, muhimligiga qarab 3-5 ta asosiy vazifani tanlang.
 *   **Telegram botdan faol foydalaning:** U sizga sayt yopiq bo'lsa ham eslatishda davom etadi.
 
-Esindami bilan hayotingizni tartibli va unumli qiling! 🚀
+Sarhisob bilan hayotingizni tartibli va unumli qiling! 🚀

@@ -1,6 +1,6 @@
 # Android APK Yaratish — Amalga Oshirish Rejasi (Capacitor)
 
-Esindami loyihasining Vue 3 + Vite frontend qismini **Capacitor** texnologiyasi yordamida **Native Android APK** fayliga aylantirish va mobil imkoniyatlarni (bildirishnomalar, ovozli yozib olish, offline rejim) integratsiya qilish rejasi.
+Sarhisob loyihasining Vue 3 + Vite frontend qismini **Capacitor** texnologiyasi yordamida **Native Android APK** fayliga aylantirish va mobil imkoniyatlarni (bildirishnomalar, ovozli yozib olish, offline rejim) integratsiya qilish rejasi.
 
 ---
 
@@ -35,8 +35,8 @@ Capacitor muhitini sozlash va Android strukturasi yaratish:
    npm install @capacitor/core @capacitor/cli @capacitor/android
    ```
 2. **Capacitor Initsializatsiyasi:**
-   - App Name: `Esindami`
-   - App ID: `com.esindami.app`
+   - App Name: `Sarhisob`
+   - App ID: `com.sarhisob.app`
    - `capacitor.config.json` sozlash (`webDir: "dist"`).
 3. **Android Platformasini Qo'shish:**
    ```bash
@@ -73,7 +73,7 @@ Android Studio va Gradle buyruqlari orqali APK yaratish:
    npx cap sync android
    ```
 3. **Keystore va Sign (Release APK):**
-   - Release APK uchun `esindami-release-key.jks` kalit yaratish.
+   - Release APK uchun `sarhisob-release-key.jks` kalit yaratish.
    - Gradle `buildTypes.release` da Signing Config sozlash.
 4. **APK Yaratish:**
    - **Debug APK:** `./gradlew assembleDebug` (`app-debug.apk`)

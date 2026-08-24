@@ -1,7 +1,7 @@
-# Esindami — Tizim Arxitekturasi va Loyihaning Ishlash Karta-Sxemasi (System Architecture & Technical Specification)
+# Sarhisob — Tizim Arxitekturasi va Loyihaning Ishlash Karta-Sxemasi (System Architecture & Technical Specification)
 
 > **Hujjat turi:** Professional Texnik Hujjatlashtirish  
-> **Loyiha nomi:** Esindami (NOVA) — Shaxsiy Unumdorlik va Eslatmalar Ekotizimi  
+> **Loyiha nomi:** Sarhisob (NOVA) — Shaxsiy Unumdorlik va Eslatmalar Ekotizimi  
 > **Sana:** 2026-yil  
 > **Status:** Ishlab chiqilgan (Production-Ready Architecture)
 
@@ -9,7 +9,7 @@
 
 ## 1. Loyiha haqida umumiy ma'lumot (Executive Summary)
 
-**Esindami** — foydalanuvchining kunlik unumdorligini oshirish, odatlarni shakllantirish, eslatmalarni o'z vaqtida yetkazish hamda sun'iy intellekt (AI) yordamida topshiriqlarni boshqarishga mo'ljallangan zamonaviy ekotizimdir.
+**Sarhisob** — foydalanuvchining kunlik unumdorligini oshirish, odatlarni shakllantirish, eslatmalarni o'z vaqtida yetkazish hamda sun'iy intellekt (AI) yordamida topshiriqlarni boshqarishga mo'ljallangan zamonaviy ekotizimdir.
 
 Tizim **"API-First"** arxitekturasi asosida qurilgan bo'lib, uning backendi har qanday mijoz ilovasi (Web SPA, Mobil ilova, Desktop, Telegram Bot) uchun yagona va xavfsiz backend servisi sifatida xizmat qiladi.
 
@@ -179,4 +179,4 @@ Backend **API-First** standarti asosida qurilgani sababli:
 - **Desktop ilova:** Electron.js yoki Tauri yordamida ishga tushirish imkoniyati mavjud.
 
 ---
-*Ushbu hujjat Esindami loyihasi texnik arxitekturasining to'liq va rasmiy tavsifidir.*
+*Ushbu hujjat Sarhisob loyihasi texnik arxitekturasining to'liq va rasmiy tavsifidir.*

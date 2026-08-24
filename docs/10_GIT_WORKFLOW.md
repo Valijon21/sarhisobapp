@@ -1,4 +1,4 @@
-# ESINDAMI — Git Workflow Guidelines
+# SARHISOB — Git Workflow Guidelines
 
 We follow the **GitHub Flow** branching model. This ensures a simple, fast, and agile development lifecycle.
 

@@ -1,6 +1,6 @@
-# ESINDAMI — Coding Standards and Code Quality
+# SARHISOB — Coding Standards and Code Quality
 
-This document defines the coding standards and styling guidelines enforced throughout the development of the Esindami app.
+This document defines the coding standards and styling guidelines enforced throughout the development of the Sarhisob app.
 
 ## Python (Backend)
 - **Style Standard**: PEP8, managed automatically by **Ruff**.
@@ -25,7 +25,7 @@ venv\Scripts\ruff check backend/ --fix
 
 ## JavaScript/Vue (Frontend)
 - **Framework**: Vue 3 SPA.
-- **Linter**: **ESLint** utilizing Flat configuration styles ([eslint.config.js](file:///d:/Proyekt/esindami/frontend/eslint.config.js)).
+- **Linter**: **ESLint** utilizing Flat configuration styles ([eslint.config.js](file:///d:/Proyekt/sarhisob_app/frontend/eslint.config.js)).
 - **Formatter**: **Prettier** with parameters: single-quotes, no trailing-commas, semi-colons off.
 
 ### Validation Command

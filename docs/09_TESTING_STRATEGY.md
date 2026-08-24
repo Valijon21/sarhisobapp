@@ -1,6 +1,6 @@
-# ESINDAMI — Testing Strategy
+# SARHISOB — Testing Strategy
 
-This document outlines the testing strategy for the Esindami Personal Productivity & Reminder Assistant.
+This document outlines the testing strategy for the Sarhisob Personal Productivity & Reminder Assistant.
 
 ## 1. Backend Testing (Django & DRF)
 We use Django's native testing framework (unittest-based) for testing backend models, managers, API views, and middlewares.

@@ -1,17 +1,17 @@
-# Esindami (NOVA) — Foydalanuvchi Qo'llanmasi (User Guide)
+# Sarhisob (NOVA) — Foydalanuvchi Qo'llanmasi (User Guide)
 
 > **Hujjat turi:** Texnik va amaliy foydalanish qollanmasi  
-> **Loyiha nomi:** Esindami (NOVA) — Shaxsiy Unumdorlik va Eslatmalar Ekotizimi  
+> **Loyiha nomi:** Sarhisob (NOVA) — Shaxsiy Unumdorlik va Eslatmalar Ekotizimi  
 > **Til:** O'zbekcha (Uzbek)  
 > **Format:** Markdown (User-Friendly)
 
-Esindami ekotizimiga xush kelibsiz! Ushbu qo'llanma loyihani qanday o'rnatish, sozlash, ishga tushirish va undan samarali foydalanishni eng sodda tilda va bosqichma-bosqich tushuntirib beradi.
+Sarhisob ekotizimiga xush kelibsiz! Ushbu qo'llanma loyihani qanday o'rnatish, sozlash, ishga tushirish va undan samarali foydalanishni eng sodda tilda va bosqichma-bosqich tushuntirib beradi.
 
 ---
 
 ## 1. Loyiha haqida va Asosiy Imkoniyatlar (Features)
 
-**Esindami** — bu shaxsiy unumdorlikni oshirish uchun mo'ljallangan yordamchi tizim bo'lib, quyidagi qonuniyatlar va funksiyalar atrofida qurilgan:
+**Sarhisob** — bu shaxsiy unumdorlikni oshirish uchun mo'ljallangan yordamchi tizim bo'lib, quyidagi qonuniyatlar va funksiyalar atrofida qurilgan:
 
 *   **Eslatmalar Diagrammasi (Reminders):** Bir martalik va takrorlanuvchi (kunlik, haftalik, oylik qoidalar - RRule) eslatmalarni boshqarish.
 *   **Odatlar Tracker-i (Habits):** Kunlik bajargan odatlaringizni belgilab borish hamda "streak" (uzluksiz kunlar zanjiri)ni kuzatish.
@@ -201,4 +201,4 @@ Kod integratsiyasini va barcha tizimlar to'g'ri ishlayotganligini tekshirish uch
     *   Backend (Ruff): `ruff check .`
     *   Frontend (ESlint): `npm run lint`
 
-Esindami ekotizimidan foydalanishda sizga muvaffaqiyatlar tilaymiz! Shaxsiy unumdorlik va qulay odatlarni biz bilan shakllantiring.🚀
+Sarhisob ekotizimidan foydalanishda sizga muvaffaqiyatlar tilaymiz! Shaxsiy unumdorlik va qulay odatlarni biz bilan shakllantiring.🚀

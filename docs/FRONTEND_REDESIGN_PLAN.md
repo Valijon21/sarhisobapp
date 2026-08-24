@@ -1,6 +1,6 @@
 # Frontend Redesign — Reja va Tasklar
 
-> **Maqsad:** Esindami (Sarhisob) ilovasining frontend qismini professional darajada refactor qilish va dizaynni takomillashtirish.
+> **Maqsad:** Sarhisob ilovasining frontend qismini professional darajada refactor qilish va dizaynni takomillashtirish.
 >
 > **Branch:** `feature/frontend-redesign`
 > **Boshlang'ich commit:** Redesign ishlaridan oldingi barcha holatlar git'da saqlanadi. Istagan payt `git checkout master` orqali qaytish mumkin.
