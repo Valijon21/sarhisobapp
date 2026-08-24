@@ -1,6 +1,10 @@
+from datetime import timedelta
+
 from django.utils import timezone
 from rest_framework import serializers
 
+from notes.models import MediaAsset
+from notes.serializers import MediaAssetSerializer
 from reminders.models import RecurrenceRule, RecurrenceType, Reminder
 
 
@@ -50,6 +54,10 @@ class ReminderSerializer(serializers.ModelSerializer):
     remind_at = serializers.DateTimeField(required=False)
     recurrence_rule = RecurrenceRuleSerializer(required=False, allow_null=True)
     pre_reminder_offset = serializers.DurationField(required=False, allow_null=True)
+    audio_file = serializers.PrimaryKeyRelatedField(
+        queryset=MediaAsset.objects.all(), required=False, allow_null=True
+    )
+    audio_file_detail = MediaAssetSerializer(source="audio_file", read_only=True)
 
     class Meta:
         model = Reminder
@@ -61,6 +69,8 @@ class ReminderSerializer(serializers.ModelSerializer):
             "recurrence_type",
             "recurrence_rule",
             "pre_reminder_offset",
+            "audio_file",
+            "audio_file_detail",
             "snooze_count",
             "status",
             "task",
@@ -94,7 +104,8 @@ class ReminderSerializer(serializers.ModelSerializer):
         if new_remind_at:
             original_remind_at = instance.remind_at if instance else None
             if original_remind_at is None or new_remind_at != original_remind_at:
-                if new_remind_at < timezone.now():
+                # Include a 1-minute tolerance for network lag & clock drift
+                if new_remind_at < timezone.now() - timedelta(minutes=1):
                     raise serializers.ValidationError({"remind_at": "Eslatish vaqti kelajakda bo'lishi lozim."})
 
         return attrs

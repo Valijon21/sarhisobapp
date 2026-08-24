@@ -81,6 +81,21 @@ class Reminder(UUIDModel):
         return f"{self.title} at {self.remind_at}"
 
 
+class ReminderShare(UUIDModel):
+    reminder = models.ForeignKey(Reminder, on_delete=models.CASCADE, related_name="shares")
+    shared_by = models.ForeignKey(User, on_delete=models.CASCADE, related_name="shared_reminders_sent")
+    shared_with = models.ForeignKey(User, on_delete=models.CASCADE, related_name="shared_reminders_received")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "reminder_share"
+        unique_together = ("reminder", "shared_with")
+
+    def __str__(self):
+        return f"Reminder '{self.reminder.title}' shared with {self.shared_with.email}"
+
+
+
 from django.db.models.signals import post_save
 from django.dispatch import receiver
 

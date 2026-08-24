@@ -15,7 +15,9 @@ class ReminderListCreateView(APIView):
     permission_classes = (permissions.IsAuthenticated,)
 
     def get(self, request):
-        queryset = Reminder.objects.filter(user=request.user)
+        from django.db.models import Q
+
+        queryset = Reminder.objects.filter(Q(user=request.user) | Q(shares__shared_with=request.user)).distinct()
 
         # Filter by status
         status_filter = request.query_params.get("status")
@@ -29,6 +31,7 @@ class ReminderListCreateView(APIView):
 
         serializer = ReminderSerializer(queryset, many=True, context={"request": request})
         return Response(serializer.data, status=status.HTTP_200_OK)
+
 
     def post(self, request):
         serializer = ReminderSerializer(data=request.data, context={"request": request})
@@ -162,3 +165,36 @@ class ReminderCompleteView(APIView):
             "next": ReminderSerializer(next_reminder, context={"request": request}).data if next_reminder else None,
         }
         return Response(res_data, status=status.HTTP_200_OK)
+
+
+class ReminderShareView(APIView):
+    permission_classes = (permissions.IsAuthenticated,)
+
+    def post(self, request, pk):
+        from django.contrib.auth import get_user_model
+        from reminders.models import ReminderShare
+
+        User = get_user_model()
+        reminder = get_object_or_404(Reminder, id=pk, user=request.user)
+        email = request.data.get("email", "").strip()
+
+        if not email:
+            return Response({"error": "Foydalanuvchi emaili kiritilmadi."}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            target_user = User.objects.get(email=email)
+        except User.DoesNotExist:
+            return Response({"error": f"'{email}' pochtali foydalanuvchi topilmadi."}, status=status.HTTP_404_NOT_FOUND)
+
+        if target_user == request.user:
+            return Response({"error": "Eslatmani o'zingizga ulasha olmaysiz."}, status=status.HTTP_400_BAD_REQUEST)
+
+        share, created = ReminderShare.objects.get_or_create(
+            reminder=reminder, shared_with=target_user, defaults={"shared_by": request.user}
+        )
+
+        return Response(
+            {"message": f"Eslatma {target_user.email} bilan muvaffaqiyatli ulashildi!"},
+            status=status.HTTP_200_OK,
+        )
+

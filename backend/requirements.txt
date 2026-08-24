@@ -9,4 +9,7 @@ ruff>=0.3.4
 pre-commit>=3.7.0
 structlog>=24.1.0
 requests>=2.31.0
+django-cors-headers>=4.9.0
 aiogram>=3.12.0
+openai-whisper
+static-ffmpeg

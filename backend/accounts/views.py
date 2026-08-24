@@ -1,7 +1,8 @@
-import random
+import secrets
 
 import structlog
 from django.contrib.auth import get_user_model
+from django.db import transaction
 from django.utils import timezone
 from rest_framework import permissions, status
 from rest_framework.response import Response
@@ -60,22 +61,7 @@ class RegisterView(APIView):
         last_name = validated_data["last_name"]
         telegram_handle = validated_data["telegram_handle"]
 
-        # Generate a 6-digit verification code
-        otp_code = f"{random.randint(100000, 999999)}"
-        otp_expiry = timezone.now() + timezone.timedelta(minutes=5)
-
-        # Create user (inactive until OTP verified)
-        user = User.objects.create(
-            username=telegram_handle.lower(),
-            email=f"{telegram_handle.lower()}@esindami.local",
-            first_name=first_name,
-            last_name=last_name,
-            is_active=False,
-        )
-        user.set_unusable_password()
-        user.save()
-
-        # Check if Telegram chat_id exists first
+        # Validate chat_id BEFORE creating user to prevent orphan records
         chat_id = get_telegram_chat_id(telegram_handle)
         if not chat_id:
             return Response(
@@ -83,14 +69,30 @@ class RegisterView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        # Create / Update UserProfile
-        UserProfile.objects.create(
-            user=user,
-            telegram_handle=telegram_handle,
-            telegram_chat_id=chat_id,
-            otp_code=otp_code,
-            otp_expiry=otp_expiry,
-        )
+        # Generate a 6-digit verification code (cryptographically secure)
+        otp_code = f"{secrets.randbelow(900000) + 100000}"
+        otp_expiry = timezone.now() + timezone.timedelta(minutes=5)
+
+        with transaction.atomic():
+            # Create user (inactive until OTP verified)
+            user = User.objects.create(
+                username=telegram_handle.lower(),
+                email=f"{telegram_handle.lower()}@esindami.local",
+                first_name=first_name,
+                last_name=last_name,
+                is_active=False,
+            )
+            user.set_unusable_password()
+            user.save()
+
+            # Create UserProfile
+            UserProfile.objects.create(
+                user=user,
+                telegram_handle=telegram_handle,
+                telegram_chat_id=chat_id,
+                otp_code=otp_code,
+                otp_expiry=otp_expiry,
+            )
 
         # Use telegram_chat_id for OTP delivery
         dispatch_success = send_telegram_otp(chat_id, otp_code)
@@ -222,7 +224,7 @@ class LoginRequestView(APIView):
             return Response({"error": "Foydalanuvchi topilmadi."}, status=status.HTTP_404_NOT_FOUND)
 
         # Generate a 6-digit verification code
-        otp_code = f"{random.randint(100000, 999999)}"
+        otp_code = f"{secrets.randbelow(900000) + 100000}"
         otp_expiry = timezone.now() + timezone.timedelta(minutes=5)
 
         # Update profile with OTP
@@ -307,8 +309,8 @@ class PasswordResetRequestView(APIView):
         except (User.DoesNotExist, UserProfile.DoesNotExist):
             return Response({"error": "Foydalanuvchi topilmadi."}, status=status.HTTP_404_NOT_FOUND)
 
-        # Generate a 6-digit verification code
-        otp_code = f"{random.randint(100000, 999999)}"
+        # Generate a 6-digit verification code (cryptographically secure)
+        otp_code = f"{secrets.randbelow(900000) + 100000}"
         otp_expiry = timezone.now() + timezone.timedelta(minutes=5)
 
         # Update profile with OTP
@@ -352,10 +354,9 @@ class PasswordResetRequestView(APIView):
 class UserProfileView(APIView):
     permission_classes = (permissions.IsAuthenticated,)
 
-    def get(self, request):
-        user = request.user
-        # Flat user details returned
-        response_data = {
+    @staticmethod
+    def _build_profile_response(user):
+        return {
             "id": str(user.id),
             "email": user.email,
             "first_name": user.first_name,
@@ -368,7 +369,9 @@ class UserProfileView(APIView):
             "in_app_notifications": user.profile.in_app_notifications,
             "browser_notifications": user.profile.browser_notifications,
         }
-        return Response(response_data, status=status.HTTP_200_OK)
+
+    def get(self, request):
+        return Response(self._build_profile_response(request.user), status=status.HTTP_200_OK)
 
     def patch(self, request):
         user = request.user
@@ -378,20 +381,7 @@ class UserProfileView(APIView):
 
         serializer.save()
         user.refresh_from_db()
-        response_data = {
-            "id": str(user.id),
-            "email": user.email,
-            "first_name": user.first_name,
-            "last_name": user.last_name,
-            "telegram_handle": user.profile.telegram_handle,
-            "telegram_chat_id": user.profile.telegram_chat_id,
-            "timezone": user.profile.timezone,
-            "email_notifications": user.profile.email_notifications,
-            "telegram_notifications": user.profile.telegram_notifications,
-            "in_app_notifications": user.profile.in_app_notifications,
-            "browser_notifications": user.profile.browser_notifications,
-        }
-        return Response(response_data, status=status.HTTP_200_OK)
+        return Response(self._build_profile_response(user), status=status.HTTP_200_OK)
 
 
 class UserSessionListView(APIView):
@@ -428,7 +418,8 @@ class UserSessionRevokeView(APIView):
 
 
 class FrontendLogView(APIView):
-    permission_classes = (permissions.AllowAny,)
+    permission_classes = (permissions.IsAuthenticated,)
+    throttle_scope = "user"
 
     def post(self, request):
         level = request.data.get("level", "info").lower()

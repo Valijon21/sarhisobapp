@@ -6,7 +6,7 @@ import wave
 
 logger = logging.getLogger("voice_services")
 
-# Conditional imports for free Google speech APIs
+# Conditional imports for free/premium translation and speech APIs
 try:
     from gtts import gTTS
 except ImportError:
@@ -19,6 +19,21 @@ except ImportError:
     sr = None
     logger.warning("speech_recognition library is not installed. Falling back to MockSTTProvider.")
 
+try:
+    import edge_tts
+except ImportError:
+    edge_tts = None
+
+try:
+    import whisper
+except ImportError:
+    whisper = None
+
+try:
+    import static_ffmpeg
+except ImportError:
+    static_ffmpeg = None
+
 
 class TTSProviderBase:
     def synthesize(self, text: str) -> bytes:
@@ -26,8 +41,46 @@ class TTSProviderBase:
 
 
 class STTProviderBase:
-    def transcribe(self, audio_bytes: bytes) -> str:
+    def transcribe(self, audio_bytes: bytes, filename: str = "audio.wav") -> str:
         raise NotImplementedError
+
+
+class EdgeTTSProvider(TTSProviderBase):
+    """
+    Free Text-to-Speech using Microsoft Edge's Neural TTS API (via edge-tts library).
+    Provides premium natural-sounding voices for Uzbek (uz-UZ) without keys.
+    """
+
+    def synthesize(self, text: str) -> bytes:
+        if not edge_tts:
+            logger.error("edge-tts library is not installed. Cannot synthesize.")
+            raise RuntimeError("edge-tts library is missing.")
+
+        import asyncio
+
+        async def _run():
+            communicate = edge_tts.Communicate(text, "uz-UZ-MadinaNeural")
+            audio_bytes = b""
+            async for chunk in communicate.stream():
+                if chunk["type"] == "audio":
+                    audio_bytes += chunk["data"]
+            return audio_bytes
+
+        try:
+            try:
+                loop = asyncio.get_running_loop()
+            except RuntimeError:
+                loop = None
+
+            if loop and loop.is_running():
+                import concurrent.futures
+                with concurrent.futures.ThreadPoolExecutor() as pool:
+                    return pool.submit(asyncio.run, _run()).result()
+            else:
+                return asyncio.run(_run())
+        except Exception as e:
+            logger.error(f"Error in EdgeTTSProvider: {e}")
+            raise e
 
 
 class GTTSTTSProvider(TTSProviderBase):
@@ -41,9 +94,18 @@ class GTTSTTSProvider(TTSProviderBase):
             logger.error("gTTS is not installed. Cannot synthesize.")
             raise RuntimeError("gTTS library is missing.")
 
+        import gtts.tts
+        try:
+            langs = gtts.lang.tts_langs()
+            if "uz" not in langs:
+                langs["uz"] = "Uzbek"
+                gtts.lang.tts_langs = lambda: langs
+                gtts.tts.tts_langs = lambda: langs
+        except Exception as le:
+            logger.warning(f"Failed to patch gTTS dynamically: {le}")
+
         try:
             fp = io.BytesIO()
-            # Generate speech audio. 'uz' language is fully supported by Google Translate TTS.
             tts = gTTS(text=text, lang="uz")
             tts.write_to_fp(fp)
             return fp.getvalue()
@@ -52,19 +114,127 @@ class GTTSTTSProvider(TTSProviderBase):
             raise e
 
 
+class OpenAIWhisperSTTProvider(STTProviderBase):
+    """
+    Cloud-based Speech-to-Text using official OpenAI Whisper API.
+    Requires OPENAI_API_KEY. Extremely accurate.
+    """
+
+    def transcribe(self, audio_bytes: bytes, filename: str = "audio.wav") -> str:
+        from django.conf import settings
+        import requests
+
+        api_key = getattr(settings, "OPENAI_API_KEY", None)
+        if not api_key:
+            logger.error("OPENAI_API_KEY is not configured. Cannot run Whisper cloud STT.")
+            raise ValueError("OPENAI_API_KEY missing.")
+
+        url = "https://api.openai.com/v1/audio/transcriptions"
+        headers = {"Authorization": f"Bearer {api_key}"}
+        files = {
+            "file": ("audio.wav", io.BytesIO(audio_bytes), "audio/wav")
+        }
+        data = {
+            "model": "whisper-1",
+            "language": "uz"
+        }
+
+        try:
+            response = requests.post(url, headers=headers, files=files, data=data, timeout=30)
+            if response.status_code == 200:
+                result = response.json()
+                return result.get("text", "").strip()
+            else:
+                logger.error(f"OpenAI Whisper API error: {response.status_code} - {response.text}")
+                raise RuntimeError(f"OpenAI Whisper API returned {response.status_code}")
+        except Exception as e:
+            logger.error(f"Failed to call OpenAI Whisper API: {e}")
+            raise e
+
+
+class LocalWhisperSTTProvider(STTProviderBase):
+    """
+    Free local Speech-to-Text using OpenAI Whisper open-source engine.
+    Requires local 'whisper' package and ffmpeg.
+    """
+    _model = None
+
+    # Uzbek language conditioning prompt for Whisper decoder
+    UZBEK_PROMPT = (
+        "Salom, bugun soat beshda dori ichishni eslatma yarat. "
+        "Ertaga soat to'qqizda ishga borishim kerak. "
+        "Hafta oxirida do'konga borishni eslat. "
+        "Yangi odat qo'shish kerak: har kuni ertalab yugurish. "
+        "Bugungi vazifalarni ko'rsating."
+    )
+
+    @classmethod
+    def get_model(cls):
+        if cls._model is None:
+            if static_ffmpeg is not None:
+                try:
+                    logger.info("Initializing static-ffmpeg execution paths...")
+                    static_ffmpeg.add_paths()
+                except Exception as sfe:
+                    logger.warning(f"Failed to add static-ffmpeg paths: {sfe}")
+            logger.info("Loading local Whisper 'medium' model parameters...")
+            cls._model = whisper.load_model("medium")
+        return cls._model
+
+    def transcribe(self, audio_bytes: bytes, filename: str = "audio.wav") -> str:
+        if not whisper:
+            logger.error("whisper package is not installed. Cannot transcribe.")
+            raise RuntimeError("whisper package is missing.")
+
+        import tempfile
+        import os
+
+        temp_dir = tempfile.gettempdir()
+        ext = os.path.splitext(filename)[1] or ".wav"
+        temp_path = os.path.join(temp_dir, f"whisper_temp_audio{ext}")
+        try:
+            with open(temp_path, "wb") as f:
+                f.write(audio_bytes)
+
+            model = self.get_model()
+            result = model.transcribe(
+                temp_path,
+                language="uz",
+                fp16=False,
+                initial_prompt=self.UZBEK_PROMPT,
+            )
+            transcribed = result.get("text", "").strip()
+            logger.info(f"Whisper transcribed: '{transcribed}'")
+            return transcribed
+        except Exception as e:
+            logger.error(f"Error in LocalWhisperSTTProvider: {e}. Falling back to Google Web Speech STT.")
+            try:
+                if sr is not None:
+                    fallback = GoogleWebSTTProvider()
+                    return fallback.transcribe(audio_bytes)
+            except Exception as fe:
+                logger.error(f"Fallback STT also failed: {fe}")
+            raise e
+        finally:
+            if os.path.exists(temp_path):
+                try:
+                    os.remove(temp_path)
+                except Exception:
+                    pass
+
+
 class GoogleWebSTTProvider(STTProviderBase):
     """
     100% Free Speech-to-Text using Google Web Speech Recognition API.
     Used by Chrome for voice search. No API keys/payment required. Supports Uzbek.
     """
 
-    def transcribe(self, audio_bytes: bytes) -> str:
+    def transcribe(self, audio_bytes: bytes, filename: str = "audio.wav") -> str:
         if not sr:
             logger.error("speech_recognition is not installed. Cannot transcribe.")
             return "Kutubxona o'rnatilmagan (speech_recognition)."
 
         try:
-            # Read digital WAV media bytes in memory
             r = sr.Recognizer()
             with sr.AudioFile(io.BytesIO(audio_bytes)) as source:
                 audio = r.record(source)
@@ -85,7 +255,6 @@ class GoogleWebSTTProvider(STTProviderBase):
 
 class MockTTSProvider(TTSProviderBase):
     def synthesize(self, text: str) -> bytes:
-        # Generates a brief 440Hz sine wave WAV file of 1 second
         sample_rate = 8000
         duration = 1.0
         num_samples = int(sample_rate * duration)
@@ -106,19 +275,28 @@ class MockTTSProvider(TTSProviderBase):
 
 
 class MockSTTProvider(STTProviderBase):
-    def transcribe(self, audio_bytes: bytes) -> str:
-        # Simple analysis simulation. In mock mode, we transcribe to a standard reminder target
-        # so that testing flow will evaluate correctly
+    def transcribe(self, audio_bytes: bytes, filename: str = "audio.wav") -> str:
         return "Ertaga soat 10 da dori ichishni eslat"
 
 
 def get_tts_provider() -> TTSProviderBase:
+    if edge_tts is not None:
+        return EdgeTTSProvider()
     if gTTS is not None:
         return GTTSTTSProvider()
     return MockTTSProvider()
 
 
 def get_stt_provider() -> STTProviderBase:
+    from django.conf import settings
+    openai_key = getattr(settings, "OPENAI_API_KEY", None)
+    if openai_key:
+        return OpenAIWhisperSTTProvider()
+
+    if whisper is not None:
+        return LocalWhisperSTTProvider()
+
     if sr is not None:
         return GoogleWebSTTProvider()
+
     return MockSTTProvider()

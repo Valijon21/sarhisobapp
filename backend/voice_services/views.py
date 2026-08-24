@@ -1,9 +1,13 @@
+import logging
+
 from django.http import HttpResponse
 from rest_framework import permissions, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from voice_services.providers import get_stt_provider, get_tts_provider
+
+logger = logging.getLogger("voice_services")
 
 
 class TTSSynthesizeView(APIView):
@@ -16,7 +20,13 @@ class TTSSynthesizeView(APIView):
 
         try:
             provider = get_tts_provider()
-            audio_bytes = provider.synthesize(text)
+            try:
+                audio_bytes = provider.synthesize(text)
+            except Exception as e:
+                logger.warning(f"Primary TTS provider failed: {e}. Falling back to MockTTSProvider.")
+                from voice_services.providers import MockTTSProvider
+                provider = MockTTSProvider()
+                audio_bytes = provider.synthesize(text)
 
             response = HttpResponse(audio_bytes, content_type="audio/wav")
             response["Content-Disposition"] = 'attachment; filename="synthesis.wav"'
@@ -37,8 +47,9 @@ class STTTranscribeView(APIView):
 
         try:
             audio_bytes = audio_file.read()
+            logger.info(f"STT: Received file='{audio_file.name}' size={audio_file.size} bytes type='{audio_file.content_type}' first_bytes={repr(audio_bytes[:20])}")
             provider = get_stt_provider()
-            transcription = provider.transcribe(audio_bytes)
+            transcription = provider.transcribe(audio_bytes, filename=audio_file.name)
 
             return Response({"text": transcription})
         except Exception as e:

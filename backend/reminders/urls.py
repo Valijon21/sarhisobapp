@@ -6,6 +6,7 @@ from reminders.views import (
     ReminderDeleteView,
     ReminderDetailView,
     ReminderListCreateView,
+    ReminderShareView,
     ReminderSnoozeView,
     ReminderUpdateView,
 )
@@ -18,4 +19,6 @@ urlpatterns = [
     path("<uuid:pk>/delete/", ReminderDeleteView.as_view(), name="reminder_delete"),
     path("<uuid:pk>/snooze/", ReminderSnoozeView.as_view(), name="reminder_snooze"),
     path("<uuid:pk>/complete/", ReminderCompleteView.as_view(), name="reminder_complete"),
+    path("<uuid:pk>/share/", ReminderShareView.as_view(), name="reminder_share"),
 ]
+

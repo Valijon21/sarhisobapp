@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import axios from 'axios'
+import router from '../router'
 
 // Initialize Authorization header on page refresh if token exists
 const token = localStorage.getItem('access_token') || localStorage.getItem('access')
@@ -31,7 +32,12 @@ export const useAuthStore = defineStore('auth', {
             this.user = null
             localStorage.removeItem('access_token')
             localStorage.removeItem('refresh_token')
+            localStorage.removeItem('access')
+            localStorage.removeItem('refresh')
             delete axios.defaults.headers.common['Authorization']
+            if (router.currentRoute.value.name !== 'login' && router.currentRoute.value.name !== 'register') {
+                router.push({ name: 'login' })
+            }
         },
         async requestOTP(telegram_handle) {
             this.loading = true
@@ -142,7 +148,7 @@ axios.interceptors.request.use(
                             refresh: refreshToken
                         }).then((response) => {
                             const newAccess = response.data.access
-                            authStore.setTokens(newAccess, refreshToken)
+                            authStore.setTokens(newAccess, response.data.refresh || refreshToken)
                             refreshPromise = null
                             return newAccess
                         }).catch((err) => {

@@ -1,13 +1,16 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import DashboardView from '../views/DashboardView.vue'
-import CalendarView from '../views/CalendarView.vue'
-import HabitsView from '../views/HabitsView.vue'
-import NotesView from '../views/NotesView.vue'
-import AIAssistantView from '../views/AIAssistantView.vue'
-import SearchView from '../views/SearchView.vue'
-import AnalyticsView from '../views/AnalyticsView.vue'
 import LoginView from '../views/LoginView.vue'
 import RegisterView from '../views/RegisterView.vue'
+
+const DashboardView = () => import('../views/DashboardView.vue')
+const CalendarView = () => import('../views/CalendarView.vue')
+const HabitsView = () => import('../views/HabitsView.vue')
+const NotesView = () => import('../views/NotesView.vue')
+const AIAssistantView = () => import('../views/AIAssistantView.vue')
+const SearchView = () => import('../views/SearchView.vue')
+const AnalyticsView = () => import('../views/AnalyticsView.vue')
+
+const SettingsView = () => import('../views/SettingsView.vue')
 
 const router = createRouter({
     history: createWebHistory(import.meta.env.BASE_URL),
@@ -48,6 +51,11 @@ const router = createRouter({
             component: AnalyticsView
         },
         {
+            path: '/settings',
+            name: 'settings',
+            component: SettingsView
+        },
+        {
             path: '/login',
             name: 'login',
             component: LoginView
@@ -56,6 +64,11 @@ const router = createRouter({
             path: '/register',
             name: 'register',
             component: RegisterView
+        },
+        {
+            path: '/:pathMatch(.*)*',
+            name: 'not-found',
+            component: () => import('../views/NotFoundView.vue')
         }
     ]
 })

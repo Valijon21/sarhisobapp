@@ -7,6 +7,7 @@ from calendar_events.serializers import CalendarEventSerializer
 class CalendarEventViewSet(viewsets.ModelViewSet):
     serializer_class = CalendarEventSerializer
     permission_classes = (permissions.IsAuthenticated,)
+    pagination_class = None
 
     def get_queryset(self):
         # Scope calendar events to the authenticated user

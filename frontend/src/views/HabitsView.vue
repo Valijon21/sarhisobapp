@@ -1,45 +1,22 @@
 <template>
-  <div class="habits-container">
-    <!-- Header -->
-    <header class="habits-header">
-      <div class="logo-area" @click="$router.push('/')">
-        <h1 class="logo">Sarhisob</h1>
-        <span class="badge">Odatlar</span>
-      </div>
-      <div class="navigation-group">
-        <router-link to="/" class="nav-link">Boshqaruv (Dashboard)</router-link>
-        <router-link to="/calendar" class="nav-link">Taqvim (Calendar)</router-link>
-        <router-link to="/habits" class="nav-link">Odatlar (Habits)</router-link>
-        <router-link to="/notes" class="nav-link">Eslatmalar (Notes)</router-link>
-        <router-link to="/ai-assistant" class="nav-link">AI Assistant</router-link>
-        <router-link to="/search" class="nav-link">Qidiruv (Search)</router-link>
-        <router-link to="/analytics" class="nav-link">Statistika (Analytics)</router-link>
-      </div>
-      <button class="btn btn-primary btn-header-action" @click="openCreateModal">Yangi odat +</button>
-
-      <!-- Mobile hamburger toggle button -->
-      <button class="mobile-nav-toggle" @click="mobileMenuOpen = !mobileMenuOpen" aria-label="Menu">
-        <span class="hamburger-bar" :class="{ open: mobileMenuOpen }"></span>
-        <span class="hamburger-bar" :class="{ open: mobileMenuOpen }"></span>
-        <span class="hamburger-bar" :class="{ open: mobileMenuOpen }"></span>
+  <AppLayout badge="Odatlar">
+    <div
+      class="habits-actions-bar"
+      style="display: flex; justify-content: flex-end; margin-bottom: 1.25rem; margin-top: 1rem;"
+    >
+      <button
+        class="btn btn-primary"
+        @click="openCreateModal"
+      >
+        Yangi odat +
       </button>
-    </header>
-
-    <!-- Mobile Hamburger Menu Overlay -->
-    <div class="mobile-nav-overlay" :class="{ visible: mobileMenuOpen }" @click.self="mobileMenuOpen = false">
-      <nav class="mobile-navigation">
-        <router-link to="/" class="mobile-nav-link" @click="mobileMenuOpen = false">Boshqaruv (Dashboard)</router-link>
-        <router-link to="/calendar" class="mobile-nav-link" @click="mobileMenuOpen = false">Taqvim (Calendar)</router-link>
-        <router-link to="/habits" class="mobile-nav-link" @click="mobileMenuOpen = false">Odatlar (Habits)</router-link>
-        <router-link to="/notes" class="mobile-nav-link" @click="mobileMenuOpen = false">Eslatmalar (Notes)</router-link>
-        <router-link to="/ai-assistant" class="mobile-nav-link" @click="mobileMenuOpen = false">Yordamchi (AI Chat)</router-link>
-        <router-link to="/search" class="mobile-nav-link" @click="mobileMenuOpen = false">Qidiruv (Search)</router-link>
-        <router-link to="/analytics" class="mobile-nav-link" @click="mobileMenuOpen = false">Statistika (Analytics)</router-link>
-      </nav>
     </div>
 
     <!-- Habits Content -->
     <main class="habits-body">
+      <!-- Habit Contribution Heatmap -->
+      <HabitHeatmap />
+
       <!-- Stats Summary -->
       <section class="stats-grid">
         <div class="stat-card">
@@ -61,74 +38,145 @@
       </section>
 
       <!-- Loading and Empty States -->
-      <div v-if="loading" class="loading-overlay">
-        <span class="spinner"></span> Yuklanmoqda...
+      <div
+        v-if="loading"
+        style="padding: 1.5rem 0;"
+      >
+        <SkeletonList
+          :rows="5"
+          :has-avatar="false"
+          :has-subtitle="true"
+          :has-action="true"
+        />
       </div>
 
-      <div v-else-if="habits.length === 0" class="empty-state">
-        <div class="empty-icon">🌱</div>
-        <h3>Odatlar yaratilmagan</h3>
-        <p>Kunlik yoki haftalik foydali odatlarni qo'shing va o'z faollik ko'rsatkichlaringizni kuzatib boring!</p>
-        <button class="btn btn-primary margin-top" @click="openCreateModal">Birinchi odatni qo'shish</button>
+      <div
+        v-else-if="habits.length === 0"
+        class="empty-state-container"
+      >
+        <AppEmptyState
+          type="habits"
+          title="Odatlar yaratilmagan"
+          description="Kunlik yoki haftalik foydali odatlarni qo'shing va o'z faollik ko'rsatkichlaringizni kuzatib boring!"
+          action-label="Birinchi odatni qo'shish"
+          @action="openCreateModal"
+        />
       </div>
 
       <!-- Habits Lists -->
-      <div v-else class="lists-wrapper">
+      <div
+        v-else
+        class="lists-wrapper"
+      >
         <!-- Section: Active Goals -->
         <div class="list-section">
-          <h2 class="section-title">Bugun kutilayotgan odatlar</h2>
+          <h2 class="section-title">
+            Bugun kutilayotgan odatlar
+          </h2>
           <div class="habits-grid">
-            <div v-for="habit in pendingHabits" :key="habit.id" class="habit-card pending">
+            <div
+              v-for="habit in pendingHabits"
+              :key="habit.id"
+              class="habit-card pending"
+            >
               <div class="habit-info">
                 <div class="habit-meta">
-                  <span class="recurrence-badge" :class="habit.recurrence_type">
+                  <span
+                    class="recurrence-badge"
+                    :class="habit.recurrence_type"
+                  >
                     {{ habit.recurrence_type === 'daily' ? 'Kunlik' : 'Haftalik' }}
                   </span>
-                  <span v-if="habit.streak_count > 0" class="streak-badge">
+                  <span
+                    v-if="habit.streak_count > 0"
+                    class="streak-badge"
+                  >
                     🔥 {{ habit.streak_count }} kunlik streak
                   </span>
                 </div>
-                <h3 class="habit-title">{{ habit.title }}</h3>
-                <p v-if="habit.description" class="habit-desc">{{ habit.description }}</p>
+                <h3 class="habit-title">
+                  {{ habit.title }}
+                </h3>
+                <p
+                  v-if="habit.description"
+                  class="habit-desc"
+                >
+                  {{ habit.description }}
+                </p>
               </div>
               <div class="habit-actions">
-                <button class="circle-check-btn" @click="toggleCompletion(habit)">
-                  <span class="check-icon"></span>
+                <button
+                  class="circle-check-btn"
+                  @click="toggleCompletion(habit)"
+                >
+                  <span class="check-icon" />
                 </button>
                 <div class="actions-group">
-                  <button class="action-link edit" @click="openEditModal(habit)">Tahrirlash</button>
+                  <button
+                    class="action-link edit"
+                    @click="openEditModal(habit)"
+                  >
+                    Tahrirlash
+                  </button>
                 </div>
               </div>
             </div>
           </div>
-          <div v-if="pendingHabits.length === 0" class="mini-empty">
+          <div
+            v-if="pendingHabits.length === 0"
+            class="mini-empty"
+          >
             Bugun bajarilishi kerak bo'lgan barcha odatlar bajarildi! Kelasi kunda ko'rishguncha. ✨
           </div>
         </div>
 
         <!-- Section: Completed Goals -->
         <div class="list-section">
-          <h2 class="section-title">Bugun bajarilgan odatlar</h2>
+          <h2 class="section-title">
+            Bugun bajarilgan odatlar
+          </h2>
           <div class="habits-grid">
-            <div v-for="habit in completedHabits" :key="habit.id" class="habit-card completed">
+            <div
+              v-for="habit in completedHabits"
+              :key="habit.id"
+              class="habit-card completed"
+            >
               <div class="habit-info">
                 <div class="habit-meta">
-                  <span class="recurrence-badge" :class="habit.recurrence_type">
+                  <span
+                    class="recurrence-badge"
+                    :class="habit.recurrence_type"
+                  >
                     {{ habit.recurrence_type === 'daily' ? 'Kunlik' : 'Haftalik' }}
                   </span>
                   <span class="streak-badge">
                     🔥 {{ habit.streak_count }} kunlik streak
                   </span>
                 </div>
-                <h3 class="habit-title">{{ habit.title }}</h3>
-                <p v-if="habit.description" class="habit-desc">{{ habit.description }}</p>
+                <h3 class="habit-title">
+                  {{ habit.title }}
+                </h3>
+                <p
+                  v-if="habit.description"
+                  class="habit-desc"
+                >
+                  {{ habit.description }}
+                </p>
               </div>
               <div class="habit-actions">
-                <button class="circle-check-btn active" @click="toggleCompletion(habit)">
+                <button
+                  class="circle-check-btn active"
+                  @click="toggleCompletion(habit)"
+                >
                   <span class="check-icon">&checkmark;</span>
                 </button>
                 <div class="actions-group">
-                  <button class="action-link edit" @click="openEditModal(habit)">Tahrirlash</button>
+                  <button
+                    class="action-link edit"
+                    @click="openEditModal(habit)"
+                  >
+                    Tahrirlash
+                  </button>
                 </div>
               </div>
             </div>
@@ -138,63 +186,131 @@
     </main>
 
     <!-- Modal Dialog -->
-    <div v-if="showModal" class="modal-backdrop" @click="closeModal">
-      <div class="modal-dialog" @click.stop>
+    <div
+      v-if="showModal"
+      class="modal-backdrop"
+      @click="closeModal"
+    >
+      <div
+        class="modal-dialog"
+        @click.stop
+      >
         <div class="modal-header">
           <h3>{{ editingHabit ? 'Odatni tahrirlash' : 'Yangi odat yaratish' }}</h3>
-          <button class="close-btn" @click="closeModal">&times;</button>
+          <button
+            class="close-btn"
+            @click="closeModal"
+          >
+            &times;
+          </button>
         </div>
-        <form @submit.prevent="saveHabit" class="modal-form">
+        <form
+          class="modal-form"
+          @submit.prevent="saveHabit"
+        >
           <div class="form-group">
             <label>Nomi</label>
-            <input type="text" v-model="form.title" required placeholder="Masalan: Kitob o'qish, Sport yoki Suv ichish" class="input-field" />
+            <input
+              v-model="form.title"
+              type="text"
+              required
+              placeholder="Masalan: Kitob o'qish, Sport yoki Suv ichish"
+              class="input-field"
+            >
           </div>
           <div class="form-group">
             <label>Tavsifi</label>
-            <textarea v-model="form.description" placeholder="Kunlik maqsad yoki qoidalar..." class="input-field textarea"></textarea>
+            <textarea
+              v-model="form.description"
+              placeholder="Kunlik maqsad yoki qoidalar..."
+              class="input-field textarea"
+            />
           </div>
 
           <div class="form-row">
             <div class="form-group">
               <label>Takroriylik</label>
-              <select v-model="form.recurrence_type" class="input-field select">
-                <option value="daily">Har kuni (Daily)</option>
-                <option value="weekly">Har hafta (Weekly)</option>
+              <select
+                v-model="form.recurrence_type"
+                class="input-field select"
+              >
+                <option value="daily">
+                  Har kuni (Daily)
+                </option>
+                <option value="weekly">
+                  Har hafta (Weekly)
+                </option>
               </select>
             </div>
 
             <div class="form-group checkbox-group self-end">
               <label class="checkbox-label">
-                <input type="checkbox" v-model="form.has_reminder" />
+                <input
+                  v-model="form.has_reminder"
+                  type="checkbox"
+                >
                 <span>Eslatma qo'shish</span>
               </label>
             </div>
           </div>
 
           <!-- Optional Reminder Hour/Minute picker -->
-          <div v-if="form.has_reminder" class="form-group">
+          <div
+            v-if="form.has_reminder"
+            class="form-group"
+          >
             <label>Eslatish vaqti (Har kuni ushbu vaqtda)</label>
-            <input type="time" v-model="form.reminder_time" required class="input-field" />
+            <input
+              v-model="form.reminder_time"
+              type="time"
+              required
+              class="input-field"
+            >
           </div>
 
           <div class="modal-actions">
-            <button v-if="editingHabit" type="button" @click="deleteHabit" class="btn btn-danger">O'chirish</button>
-            <button type="button" @click="closeModal" class="btn btn-secondary">Bekor qilish</button>
-            <button type="submit" class="btn btn-primary" :disabled="saving">
+            <button
+              v-if="editingHabit"
+              type="button"
+              class="btn btn-danger"
+              :class="{ 'confirm-mode': confirmDelete }"
+              @click="deleteHabit"
+            >
+              {{ confirmDelete ? 'Rostdan ham o\'chirishmi?' : 'O\'chirish' }}
+            </button>
+            <button
+              type="button"
+              class="btn btn-secondary"
+              @click="closeModal"
+            >
+              Bekor qilish
+            </button>
+            <button
+              type="submit"
+              class="btn btn-primary"
+              :disabled="saving"
+            >
               {{ saving ? 'Saqlanmoqda...' : 'Saqlash' }}
             </button>
           </div>
         </form>
       </div>
     </div>
-  </div>
+  </AppLayout>
 </template>
 
 <script>
 import axios from 'axios';
+import AppLayout from '../components/AppLayout.vue'
+import SkeletonList from '../components/SkeletonList.vue'
+import AppEmptyState from '../components/AppEmptyState.vue'
+import HabitHeatmap from '../components/HabitHeatmap.vue'
+import { useToast } from '../composables/useToast'
 
 export default {
   name: 'HabitsView',
+  components: { AppLayout, SkeletonList, AppEmptyState, HabitHeatmap },
+
   data() {
     return {
       mobileMenuOpen: false,
@@ -203,6 +319,7 @@ export default {
       saving: false,
       showModal: false,
       editingHabit: null,
+      confirmDelete: false,
       form: {
         title: '',
         description: '',
@@ -238,9 +355,9 @@ export default {
     async fetchHabits() {
       this.loading = true;
       try {
-        const token = localStorage.getItem('access_token') || localStorage.getItem('access');
-        const headers = token ? { Authorization: `Bearer ${token}` } : {};
-        const response = await axios.get('/api/v1/habits/', { headers });
+        // no headers
+        // no headers
+        const response = await axios.get('/api/v1/habits/');
         this.habits = response.data;
       } catch (err) {
         console.error('Odatlarni yuklashda xatolik:', err);
@@ -249,19 +366,27 @@ export default {
       }
     },
     async toggleCompletion(habit) {
+      const toast = useToast();
       try {
-        const token = localStorage.getItem('access_token') || localStorage.getItem('access');
-        const headers = token ? { Authorization: `Bearer ${token}` } : {};
+        // no headers
+        // no headers
         const urlPath = habit.completed_today ? 'uncomplete' : 'complete';
 
-        await axios.post(`/api/v1/habits/${habit.id}/${urlPath}/`, {}, { headers });
+        await axios.post(`/api/v1/habits/${habit.id}/${urlPath}/`, {});
+        if (urlPath === 'complete') {
+          toast.success("Odat muvaffaqiyatli bajarildi!");
+        } else {
+          toast.info("Odat bekor qilindi.");
+        }
         await this.fetchHabits();
       } catch (err) {
         console.error('Odat holatini o‘zgartirishda xatolik:', err);
+        toast.error("Odat holatini o'zgartirishda xatolik yuz berdi.");
       }
     },
     openCreateModal() {
       this.editingHabit = null;
+      this.confirmDelete = false;
       this.form = {
         title: '',
         description: '',
@@ -273,6 +398,7 @@ export default {
     },
     openEditModal(habit) {
       this.editingHabit = habit;
+      this.confirmDelete = false;
       this.form = {
         title: habit.title,
         description: habit.description,
@@ -285,12 +411,14 @@ export default {
     closeModal() {
       this.showModal = false;
       this.editingHabit = null;
+      this.confirmDelete = false;
     },
     async saveHabit() {
       this.saving = true;
+      const toast = useToast();
       try {
-        const token = localStorage.getItem('access_token') || localStorage.getItem('access');
-        const headers = token ? { Authorization: `Bearer ${token}` } : {};
+        // no headers
+        // no headers
         const payload = {
           title: this.form.title,
           description: this.form.description,
@@ -299,10 +427,10 @@ export default {
 
         let habitId = null;
         if (this.editingHabit) {
-          await axios.put(`/api/v1/habits/${this.editingHabit.id}/`, payload, { headers });
+          await axios.put(`/api/v1/habits/${this.editingHabit.id}/`, payload);
           habitId = this.editingHabit.id;
         } else {
-          const res = await axios.post('/api/v1/habits/', payload, { headers });
+          const res = await axios.post('/api/v1/habits/', payload);
           habitId = res.data.id;
         }
 
@@ -326,28 +454,36 @@ export default {
             recurrence_type: this.form.recurrence_type === 'daily' ? 'daily' : 'weekly',
             status: 'pending'
           };
-          await axios.post('/api/v1/reminders/', reminderPayload, { headers });
+          await axios.post('/api/v1/reminders/', reminderPayload);
         }
 
         await this.fetchHabits();
+        toast.success("Odat muvaffaqiyatli saqlandi!");
         this.closeModal();
       } catch (err) {
         console.error('Odatni saqlashda xatolik:', err);
+        toast.error("Odatni saqlashda xatolik yuz berdi.");
       } finally {
         this.saving = false;
       }
     },
     async deleteHabit() {
-      if (!confirm("Ushbu odatni va uning barcha ko'rsatkichlarini o'chirmoqchimisiz?")) return;
+      if (!this.confirmDelete) {
+        this.confirmDelete = true;
+        return;
+      }
       this.saving = true;
+      const toast = useToast();
       try {
-        const token = localStorage.getItem('access_token') || localStorage.getItem('access');
-        const headers = token ? { Authorization: `Bearer ${token}` } : {};
-        await axios.delete(`/api/v1/habits/${this.editingHabit.id}/`, { headers });
+        // no headers
+        // no headers
+        await axios.delete(`/api/v1/habits/${this.editingHabit.id}/`);
+        toast.success("Odat muvaffaqiyatli o'chirildi.");
         await this.fetchHabits();
         this.closeModal();
       } catch (err) {
         console.error('Odatni o‘chirishda xatolik:', err);
+        toast.error("Odatni o'chirishda xatolik yuz berdi.");
       } finally {
         this.saving = false;
       }
@@ -360,20 +496,13 @@ export default {
 .habits-container {
   display: flex;
   flex-direction: column;
-  height: 90vh;
-  margin: 1.5rem auto;
-  max-width: 1200px;
-  background: rgba(30, 41, 59, 0.4);
-  border: 1px solid rgba(255, 255, 255, 0.05);
-  border-radius: 20px;
-  backdrop-filter: blur(12px);
-  color: #f8fafc;
-  overflow: hidden;
+  height: 100%;
+  width: 100%;
+  padding: 1.5rem 2.0rem;
+  box-sizing: border-box;
 }
 
 .habits-header {
-  display: flex;
-  justify-content: space-between;
   align-items: center;
   padding: 1.2rem 2.0rem;
   background: rgba(15, 23, 42, 0.5);
@@ -736,6 +865,9 @@ export default {
   max-width: 500px;
   box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
   overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  max-height: 90vh;
 }
 
 .modal-header {
@@ -760,6 +892,8 @@ export default {
 }
 
 .modal-form {
+  overflow-y: auto;
+  flex: 1;
   padding: 1.5rem;
 }
 
@@ -862,6 +996,24 @@ export default {
   background: #ef4444;
   color: #f8fafc;
   margin-right: auto;
+  transition: all 0.2s ease;
+}
+
+.btn-danger.confirm-mode {
+  background: #dc2626;
+  animation: pulse-danger 1.5s infinite;
+}
+
+@keyframes pulse-danger {
+  0% {
+    box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.5);
+  }
+  70% {
+    box-shadow: 0 0 0 8px rgba(220, 38, 38, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(220, 38, 38, 0);
+  }
 }
 
 .btn-header-action {

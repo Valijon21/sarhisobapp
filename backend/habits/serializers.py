@@ -1,8 +1,10 @@
 import datetime
 
+from django.utils import timezone
 from rest_framework import serializers
 
 from habits.models import Habit, HabitCompletion
+
 
 
 class HabitCompletionSerializer(serializers.ModelSerializer):
@@ -34,5 +36,5 @@ class HabitSerializer(serializers.ModelSerializer):
     def get_completed_today(self, obj):
         # We can dynamically get local date or fallback to default date.today()
         # In a real environment we could use timezone.localdate()
-        today = datetime.date.today()
+        today = timezone.localdate()
         return obj.completions.filter(completed_date=today).exists()

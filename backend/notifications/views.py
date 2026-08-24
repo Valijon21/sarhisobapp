@@ -32,7 +32,7 @@ class NotificationMarkReadView(APIView):
     def post(self, request, pk):
         notification = get_object_or_404(Notification, id=pk, user=request.user)
         notification.is_read = True
-        notification.save()
+        notification.save(update_fields=["is_read"])
 
         logger.info(
             "Bildirishnoma o'qildi deb belgilandi", user=request.user.email, notification_id=str(notification.id)

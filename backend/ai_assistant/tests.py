@@ -108,3 +108,50 @@ class AIAssistantAPITests(APITestCase):
         # Should return 404 since conv_user1 is owned by User 1
         self.assertEqual(res.status_code, status.HTTP_404_NOT_FOUND)
         self.assertEqual(Task.objects.filter(user=self.user1).count(), 0)
+
+    def test_conversation_list_detail_lifecycle(self):
+        self.client.force_authenticate(user=self.user1)
+
+        # 1. List conversations (should contain conv_user1)
+        res = self.client.get("/api/v1/ai/conversations/")
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(res.data), 1)
+        self.assertEqual(res.data[0]["id"], str(self.conv_user1.id))
+        self.assertEqual(res.data[0]["title"], "Yangi suhbat")
+
+        # 2. Add a message to conv_user1 and check title
+        AIMessage.objects.create(
+            conversation=self.conv_user1,
+            sender=AIMessage.SenderType.USER,
+            text="Bugun sut sotib olishim kerak",
+        )
+        res = self.client.get("/api/v1/ai/conversations/")
+        self.assertEqual(res.data[0]["title"], "Bugun sut sotib olishim kerak...")
+
+        # 3. Create a new conversation session
+        res = self.client.post("/api/v1/ai/conversations/")
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        new_conv_id = res.data["id"]
+
+        # List should now have 2 conversations
+        res = self.client.get("/api/v1/ai/conversations/")
+        self.assertEqual(len(res.data), 2)
+
+        # 4. Get messages of the new empty conversation
+        res = self.client.get(f"/api/v1/ai/conversations/{new_conv_id}/")
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(res.data), 0)
+
+        # Get messages of conv_user1 (should have 1 user message)
+        res = self.client.get(f"/api/v1/ai/conversations/{self.conv_user1.id}/")
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(res.data), 1)
+        self.assertEqual(res.data[0]["text"], "Bugun sut sotib olishim kerak")
+
+        # 5. Delete a conversation
+        res = self.client.delete(f"/api/v1/ai/conversations/{new_conv_id}/")
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+
+        # List should have 1 conversation again
+        res = self.client.get("/api/v1/ai/conversations/")
+        self.assertEqual(len(res.data), 1)

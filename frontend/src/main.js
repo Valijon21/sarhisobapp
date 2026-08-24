@@ -17,11 +17,15 @@ const reportErrorToBackend = async (level, err, extraInfo = '') => {
             info: extraInfo
         }
 
-        await fetch('/api/v1/accounts/logs/', {
+        const authToken = localStorage.getItem('access_token')
+        const headers = { 'Content-Type': 'application/json' }
+        if (authToken) {
+            headers['Authorization'] = `Bearer ${authToken}`
+        }
+
+        await fetch('/api/auth/logs/', {
             method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-            },
+            headers,
             body: JSON.stringify(errorPayload)
         })
     } catch (loggingError) {

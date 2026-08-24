@@ -1,130 +1,175 @@
 <template>
-  <div class="search-page-wrap">
-    <!-- Header -->
-    <header class="search-header">
-      <div class="logo-area" @click="$router.push('/')">
-        <h1 class="logo">Sarhisob</h1>
-        <span class="badge">Aqlli Qidiruv</span>
-      </div>
-      <div class="navigation-group">
-        <router-link to="/" class="nav-link">Boshqaruv (Dashboard)</router-link>
-        <router-link to="/calendar" class="nav-link">Taqvim (Calendar)</router-link>
-        <router-link to="/habits" class="nav-link">Odatlar (Habits)</router-link>
-        <router-link to="/notes" class="nav-link">Eslatmalar (Notes)</router-link>
-        <router-link to="/ai-assistant" class="nav-link">AI Assistant</router-link>
-        <router-link to="/analytics" class="nav-link">Statistika (Analytics)</router-link>
-      </div>
-
-      <!-- Mobile hamburger toggle button -->
-      <button class="mobile-nav-toggle" @click="mobileMenuOpen = !mobileMenuOpen" aria-label="Menu">
-        <span class="hamburger-bar" :class="{ open: mobileMenuOpen }"></span>
-        <span class="hamburger-bar" :class="{ open: mobileMenuOpen }"></span>
-        <span class="hamburger-bar" :class="{ open: mobileMenuOpen }"></span>
-      </button>
-    </header>
-
-    <!-- Mobile Hamburger Menu Overlay -->
-    <div class="mobile-nav-overlay" :class="{ visible: mobileMenuOpen }" @click.self="mobileMenuOpen = false">
-      <nav class="mobile-navigation">
-        <router-link to="/" class="mobile-nav-link" @click="mobileMenuOpen = false">Boshqaruv (Dashboard)</router-link>
-        <router-link to="/calendar" class="mobile-nav-link" @click="mobileMenuOpen = false">Taqvim (Calendar)</router-link>
-        <router-link to="/habits" class="mobile-nav-link" @click="mobileMenuOpen = false">Odatlar (Habits)</router-link>
-        <router-link to="/notes" class="mobile-nav-link" @click="mobileMenuOpen = false">Eslatmalar (Notes)</router-link>
-        <router-link to="/ai-assistant" class="mobile-nav-link" @click="mobileMenuOpen = false">Yordamchi (AI Chat)</router-link>
-        <router-link to="/search" class="mobile-nav-link" @click="mobileMenuOpen = false">Qidiruv (Search)</router-link>
-        <router-link to="/analytics" class="mobile-nav-link" @click="mobileMenuOpen = false">Statistika (Analytics)</router-link>
-      </nav>
-    </div>
-
+  <AppLayout badge="Aqlli Qidiruv">
     <!-- Main Content -->
     <main class="search-main-container">
       <div class="search-panel">
-
         <!-- Search bar panel -->
         <div class="search-input-wrapper">
           <input
-            type="text"
             v-model="query"
+            type="text"
             placeholder="Qidiruv so'zini kiriting..."
             class="input-search"
             @input="debounceSearch"
             @keyup.enter="performSearch"
-          />
-          <button class="btn-search-trigger" @click="performSearch">🔍 Qidiruv</button>
+          >
+          <button
+            class="btn-search-trigger"
+            @click="performSearch"
+          >
+            🔍 Qidiruv
+          </button>
         </div>
 
         <!-- Filter bar toolbar -->
         <div class="filters-toolbar">
           <div class="filter-group">
             <label>Turi:</label>
-            <select v-model="itemType" @change="performSearch" class="select-filter">
-              <option value="all">Barchasi</option>
-              <option value="tasks">Vazifalar</option>
-              <option value="reminders">Eslatmalar (Reminders)</option>
-              <option value="notes">Eslatmalar (Notes)</option>
-              <option value="voice">Ovozlar</option>
+            <select
+              v-model="itemType"
+              class="form-select"
+              style="max-width: 220px;"
+              @change="performSearch"
+            >
+              <option value="all">
+                Barchasi
+              </option>
+              <option value="tasks">
+                Vazifalar
+              </option>
+              <option value="reminders">
+                Eslatmalar (Reminders)
+              </option>
+              <option value="notes">
+                Eslatmalar (Notes)
+              </option>
+              <option value="voice">
+                Ovozlar
+              </option>
             </select>
           </div>
 
           <!-- Advanced collapse options trigger -->
-          <button class="btn-toggle-adv" @click="toggleAdvanced">
+          <button
+            class="btn-toggle-adv"
+            @click="toggleAdvanced"
+          >
             {{ showAdvanced ? "Filtrlarni yopish 🔼" : "Kengaytirilgan filtrlar 🔽" }}
           </button>
         </div>
 
         <!-- Advanced Filter contents -->
         <transition name="slide-fade">
-          <div class="advanced-filter-panel" v-if="showAdvanced">
+          <div
+            v-if="showAdvanced"
+            class="advanced-filter-panel"
+          >
             <!-- Priority (Only tasks) -->
-            <div class="adv-col" v-if="itemType === 'all' || itemType === 'tasks'">
+            <div
+              v-if="itemType === 'all' || itemType === 'tasks'"
+              class="adv-col"
+            >
               <label>Muhimlik darajasi:</label>
-              <select v-model="priority" @change="performSearch" class="select-filter-sub">
-                <option value="">Barchasi</option>
-                <option value="low">Past</option>
-                <option value="medium">O'rta</option>
-                <option value="high">Yuqori</option>
-                <option value="urgent">Shoshilinch</option>
+              <select
+                v-model="priority"
+                class="select-filter-sub"
+                @change="performSearch"
+              >
+                <option value="">
+                  Barchasi
+                </option>
+                <option value="low">
+                  Past
+                </option>
+                <option value="medium">
+                  O'rta
+                </option>
+                <option value="high">
+                  Yuqori
+                </option>
+                <option value="urgent">
+                  Shoshilinch
+                </option>
               </select>
             </div>
 
             <!-- Status (Only tasks) -->
-            <div class="adv-col" v-if="itemType === 'all' || itemType === 'tasks'">
+            <div
+              v-if="itemType === 'all' || itemType === 'tasks'"
+              class="adv-col"
+            >
               <label>Holati:</label>
-              <select v-model="status" @change="performSearch" class="select-filter-sub">
-                <option value="">Barchasi</option>
-                <option value="pending">Kutilmoqda</option>
-                <option value="in_progress">Jarayonda</option>
-                <option value="completed">Bajarildi</option>
+              <select
+                v-model="status"
+                class="select-filter-sub"
+                @change="performSearch"
+              >
+                <option value="">
+                  Barchasi
+                </option>
+                <option value="pending">
+                  Kutilmoqda
+                </option>
+                <option value="in_progress">
+                  Jarayonda
+                </option>
+                <option value="completed">
+                  Bajarildi
+                </option>
               </select>
             </div>
 
             <!-- Date limits -->
             <div class="adv-col">
               <label>Boshlanish sanasi:</label>
-              <input type="datetime-local" v-model="startDate" @change="performSearch" class="input-date-sub" />
+              <input
+                v-model="startDate"
+                type="datetime-local"
+                class="input-date-sub"
+                @change="performSearch"
+              >
             </div>
 
             <div class="adv-col">
               <label>Tugash sanasi:</label>
-              <input type="datetime-local" v-model="endDate" @change="performSearch" class="input-date-sub" />
+              <input
+                v-model="endDate"
+                type="datetime-local"
+                class="input-date-sub"
+                @change="performSearch"
+              >
             </div>
           </div>
         </transition>
 
         <!-- Search Results Grid Feed -->
         <div class="results-body">
-          <div class="loader-wrap" v-if="loading">
-            <span class="spinner"></span>
-            <p>Qidirilmoqda...</p>
+          <div
+            v-if="loading"
+            style="padding: 1.5rem 0;"
+          >
+            <SkeletonList
+              :rows="5"
+              :has-avatar="false"
+              :has-subtitle="true"
+            />
           </div>
 
-          <div class="no-results" v-else-if="results.length === 0">
-            <span class="info-icon">💡</span>
-            <h3>Natijalar topilmadi.</h3>
-            <p>Qidiruv parametrlari yoki boshqa kalit so'zni tekshirib ko'ring.</p>
+          <div
+            v-else-if="results.length === 0"
+            class="empty-state-container"
+          >
+            <AppEmptyState
+              type="search"
+              title="Qidiruv natijalari topilmadi"
+              description="Siz yozgan kalit so'z bo'yicha hech qanday vazifa, odat yoki eslatma topilmadi. Qidiruv so'zini boshqacha kiritib ko'ring."
+            />
           </div>
 
-          <div class="results-list" v-else>
+          <div
+            v-else
+            class="results-list"
+          >
             <h4 class="results-title-header">
               {{ query.trim() ? "Qidiruv natijalari" : "Oxirgi yozuvlar" }}
             </h4>
@@ -136,46 +181,81 @@
             >
               <!-- Card Header -->
               <div class="card-header-meta">
-                <span class="type-capsule" :class="item.type">{{ getTypeLabel(item.type) }}</span>
+                <span
+                  class="type-capsule"
+                  :class="item.type"
+                >{{ getTypeLabel(item.type) }}</span>
                 <span class="score-badge">Moslik darajasi: {{ item.score * 10 }}%</span>
               </div>
 
               <!-- Title / Content -->
-              <h3 class="card-title">{{ item.title }}</h3>
-              <p class="card-desc" v-if="item.description">{{ item.description }}</p>
+              <h3 class="card-title">
+                {{ item.title }}
+              </h3>
+              <p
+                v-if="item.description"
+                class="card-desc"
+              >
+                {{ item.description }}
+              </p>
 
               <!-- Card specific metas -->
               <div class="card-footer-meta">
-                <div v-if="item.type === 'task'" class="task-details">
+                <div
+                  v-if="item.type === 'task'"
+                  class="task-details"
+                >
                   <span class="meta-element">Prioritet: <strong>{{ item.meta.priority }}</strong></span>
                   <span class="meta-element">Holat: <strong>{{ item.meta.status }}</strong></span>
-                  <span class="meta-element" v-if="item.meta.due_at">Muddati: {{ formatDate(item.meta.due_at) }}</span>
+                  <span
+                    v-if="item.meta.due_at"
+                    class="meta-element"
+                  >Muddati: {{ formatDate(item.meta.due_at) }}</span>
                 </div>
-                <div v-else-if="item.type === 'reminder'" class="reminder-details">
-                  <span class="meta-element" v-if="item.meta.remind_at">Signal vaqti: {{ formatDate(item.meta.remind_at) }}</span>
+                <div
+                  v-else-if="item.type === 'reminder'"
+                  class="reminder-details"
+                >
+                  <span
+                    v-if="item.meta.remind_at"
+                    class="meta-element"
+                  >Signal vaqti: {{ formatDate(item.meta.remind_at) }}</span>
                   <span class="meta-element">Holat: <strong>{{ item.meta.status }}</strong></span>
                 </div>
-                <div v-else-if="item.type === 'note'" class="note-details">
+                <div
+                  v-else-if="item.type === 'note'"
+                  class="note-details"
+                >
                   <span class="meta-element">Yaratilgan: {{ formatDate(item.meta.updated_at) }}</span>
                 </div>
-                <div v-else-if="item.type === 'voice'" class="voice-details">
-                  <audio :src="item.meta.file_url" controls class="player-mini"></audio>
+                <div
+                  v-else-if="item.type === 'voice'"
+                  class="voice-details"
+                >
+                  <audio
+                    :src="item.meta.file_url"
+                    controls
+                    class="player-mini"
+                  />
                 </div>
               </div>
             </div>
           </div>
         </div>
-
       </div>
     </main>
-  </div>
+  </AppLayout>
 </template>
 
 <script>
 import axios from 'axios';
+import AppLayout from '../components/AppLayout.vue';
+import SkeletonList from '../components/SkeletonList.vue';
+import AppEmptyState from '../components/AppEmptyState.vue';
 
 export default {
   name: 'SearchView',
+  components: { AppLayout, SkeletonList, AppEmptyState },
   data() {
     return {
       mobileMenuOpen: false,
@@ -191,11 +271,10 @@ export default {
       debounceTimer: null
     };
   },
+  created() {
+    this.performSearch();
+  },
   methods: {
-    getHeaders() {
-      const token = localStorage.getItem('access_token') || localStorage.getItem('access');
-      return token ? { Authorization: `Bearer ${token}` } : {};
-    },
     debounceSearch() {
       clearTimeout(this.debounceTimer);
       this.debounceTimer = setTimeout(() => {
@@ -205,7 +284,7 @@ export default {
     async performSearch() {
       this.loading = true;
       try {
-        const headers = this.getHeaders();
+        // no headers
         const params = {
           q: this.query,
           type: this.itemType
@@ -216,7 +295,7 @@ export default {
         if (this.startDate) params.start_date = new Date(this.startDate).toISOString();
         if (this.endDate) params.end_date = new Date(this.endDate).toISOString();
 
-        const res = await axios.get('/api/v1/search/', { headers, params });
+        const res = await axios.get('/api/v1/search/', { params });
         this.results = res.data;
       } catch (err) {
         console.error('Unified Search error:', err);
@@ -246,9 +325,6 @@ export default {
         minute: '2-digit'
       });
     }
-  },
-  created() {
-    this.performSearch();
   }
 };
 </script>
@@ -333,7 +409,7 @@ export default {
 
 .search-panel {
   width: 100%;
-  max-width: 1000px;
+  max-width: 1200px;
   min-height: calc(100vh - 200px);
   padding: 1.5rem 0rem;
   display: flex;

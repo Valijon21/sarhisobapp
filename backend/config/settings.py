@@ -16,7 +16,7 @@ env = environ.Env(
 # Read .env file if it exists
 environ.Env.read_env(BASE_DIR / ".env")
 
-SECRET_KEY = env("SECRET_KEY", default="django-insecure-default-key-change-in-prod")
+SECRET_KEY = env("SECRET_KEY")
 
 DEBUG = env("DEBUG")
 
@@ -33,6 +33,7 @@ INSTALLED_APPS = [
     # Third-party apps
     "rest_framework",
     "rest_framework_simplejwt.token_blacklist",
+    "corsheaders",
     # Local apps
     "common",
     "accounts",
@@ -52,6 +53,7 @@ INSTALLED_APPS = [
 AUTH_USER_MODEL = "accounts.User"
 
 MIDDLEWARE = [
+    "corsheaders.middleware.CorsMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -131,12 +133,17 @@ REST_FRAMEWORK = {
         "auth": "10/minute",
     },
     "EXCEPTION_HANDLER": "common.exceptions.global_exception_handler",
+    "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
+    "PAGE_SIZE": 50,
 }
 
 # Security Hardening Headers
 SECURE_BROWSER_XSS_FILTER = True
 SECURE_CONTENT_TYPE_NOSNIFF = True
 X_FRAME_OPTIONS = "DENY"
+
+# CORS Configuration
+CORS_ALLOWED_ORIGINS = env.list("CORS_ALLOWED_ORIGINS", default=["http://localhost:5173", "http://127.0.0.1:5173"])
 
 
 # Simple JWT Settings
@@ -158,6 +165,16 @@ CELERY_ACCEPT_CONTENT = ["json"]
 CELERY_TASK_SERIALIZER = "json"
 CELERY_RESULT_SERIALIZER = "json"
 CELERY_TIMEZONE = "UTC"
+CELERY_BROKER_TRANSPORT_OPTIONS = {
+    "redis_default_connection_args": {
+        "protocol": 2,
+    }
+}
+CELERY_RESULT_BACKEND_TRANSPORT_OPTIONS = {
+    "redis_default_connection_args": {
+        "protocol": 2,
+    }
+}
 
 # Structured Logging Configurations
 structlog.configure(
@@ -245,6 +262,12 @@ FRONTEND_LOGIN_URL = env("FRONTEND_LOGIN_URL", default="https://sarhisob.uz/logi
 
 
 # Celery Eager Mode for testing
+# AI Assistant
+GEMINI_API_KEY = env("GEMINI_API_KEY", default=None)
+DEEPSEEK_API_KEY = env("DEEPSEEK_API_KEY", default=None)
+OPENAI_API_KEY = env("OPENAI_API_KEY", default=None)
+
+
 import sys
 
 if "test" in sys.argv:
@@ -252,13 +275,13 @@ if "test" in sys.argv:
     CELERY_TASK_EAGER_PROPAGATES = True
     REST_FRAMEWORK["DEFAULT_THROTTLE_CLASSES"] = []
     TELEGRAM_BOT_TOKEN = None
+    GEMINI_API_KEY = None
+    DEEPSEEK_API_KEY = None
+    OPENAI_API_KEY = None
 
 
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
-
-# AI Assistant
-GEMINI_API_KEY = env("GEMINI_API_KEY", default=None)
 
 # Caching Configuration
 CACHES = {

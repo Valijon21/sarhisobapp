@@ -10,6 +10,7 @@ from notes.serializers import MediaAssetSerializer, NoteSerializer
 class NoteViewSet(viewsets.ModelViewSet):
     serializer_class = NoteSerializer
     permission_classes = (permissions.IsAuthenticated,)
+    pagination_class = None
 
     def get_queryset(self):
         queryset = Note.objects.filter(user=self.request.user)
@@ -37,7 +38,7 @@ class NoteViewSet(viewsets.ModelViewSet):
 
         import os
 
-        allowed_extensions = {".wav", ".mp3", ".m4a", ".webm", ".ogg", ".aac"}
+        allowed_extensions = {".wav", ".mp3", ".m4a", ".webm", ".ogg", ".aac", ".mp4", ".caf"}
         ext = os.path.splitext(file_obj.name)[1].lower()
         c_type = file_obj.content_type or ""
         if (ext not in allowed_extensions) or (not c_type.startswith("audio/")):
@@ -66,3 +67,56 @@ class NoteViewSet(viewsets.ModelViewSet):
 
         serializer = MediaAssetSerializer(media_asset, context={"request": request})
         return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+
+class MediaAssetViewSet(viewsets.ModelViewSet):
+    serializer_class = MediaAssetSerializer
+    permission_classes = (permissions.IsAuthenticated,)
+    pagination_class = None
+
+    def get_queryset(self):
+        return MediaAsset.objects.filter(user=self.request.user)
+
+    def create(self, request, *args, **kwargs):
+        file_obj = request.FILES.get("file")
+        if not file_obj:
+            return Response(
+                {"error": "Fayl yuklanmadi ('file' kaliti kutilmoqda)."}, status=status.HTTP_400_BAD_REQUEST
+            )
+
+        MAX_SIZE = 10 * 1024 * 1024
+        if file_obj.size > MAX_SIZE:
+            return Response({"error": "Fayl hajmi 10 MB dan oshmasligi kerak."}, status=status.HTTP_400_BAD_REQUEST)
+
+        import os
+
+        allowed_extensions = {".wav", ".mp3", ".m4a", ".webm", ".ogg", ".aac", ".mp4", ".caf"}
+        ext = os.path.splitext(file_obj.name)[1].lower()
+        c_type = file_obj.content_type or ""
+        if (ext not in allowed_extensions) or (not c_type.startswith("audio/")):
+            return Response(
+                {"error": "Ruxsat etilmagan fayl turi. Faqat audio fayllar ruxsat etiladi."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        duration_str = request.data.get("duration")
+        duration = None
+        if duration_str:
+            try:
+                import datetime
+
+                duration = datetime.timedelta(seconds=float(duration_str))
+            except ValueError:
+                pass
+
+        media_asset = MediaAsset.objects.create(
+            user=request.user,
+            note_id=request.data.get("note_id"),
+            file=file_obj,
+            file_type=file_obj.content_type or "audio/wav",
+            duration=duration,
+        )
+
+        serializer = self.get_serializer(media_asset)
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
+
