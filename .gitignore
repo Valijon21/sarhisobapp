@@ -59,10 +59,16 @@ vite.config.js.timestamp*
 backend/celerybeat-schedule*
 backend/test.mp3
 
-# Documentation and internal planning files
+# AI agent configs, rules, and internal planning files
+.agents/
+AGENT_OPERATING_RULES.md
 docs/
 tasks/
 TASK_INDEX.md
+
+# Local scripts and scratch folders
+get_tokens.py
+tmp/
 
 # OS files
 .DS_Store
