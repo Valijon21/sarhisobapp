@@ -59,6 +59,10 @@ vite.config.js.timestamp*
 backend/celerybeat-schedule*
 backend/test.mp3
 
+# Documentation and internal planning files
+docs/
+tasks/
+
 # OS files
 .DS_Store
 Thumbs.db
