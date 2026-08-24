@@ -62,6 +62,7 @@ backend/test.mp3
 # Documentation and internal planning files
 docs/
 tasks/
+TASK_INDEX.md
 
 # OS files
 .DS_Store
