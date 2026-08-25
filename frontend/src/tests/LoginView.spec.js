@@ -6,7 +6,7 @@ import LoginView from '../views/LoginView.vue'
 vi.mock('axios', () => {
     return {
         default: {
-            post: vi.fn(() => Promise.resolve({ data: { token: 'mock-token' } }))
+            post: vi.fn(() => Promise.resolve({ data: { token: 'mock-token' } })) // agkit: allow-secret
         }
     }
 })
