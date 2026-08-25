@@ -1,6 +1,5 @@
 <template>
-  <AppLayout badge="Sozlamalar">
-    <div class="settings-container">
+  <div class="settings-container">
       <!-- Loading indicator -->
       <div
         v-if="loading"
@@ -256,20 +255,59 @@
           </div>
         </div>
       </div>
+      <Teleport to="body">
+        <div
+          v-if="showRevokeConfirm"
+          class="custom-modal-overlay"
+          @click="cancelRevoke"
+        >
+          <div
+            class="custom-modal-card"
+            @click.stop
+          >
+            <div class="custom-modal-icon">
+              🔑
+            </div>
+
+            <h3 class="custom-modal-title">
+              Seansni tugatish
+            </h3>
+
+            <p class="custom-modal-text">
+              Ushbu qurilma seansini tizimdan chiqarmoqchimisiz?
+            </p>
+
+            <div class="custom-modal-actions">
+              <button
+                type="button"
+                class="btn btn-secondary"
+                @click="cancelRevoke"
+              >
+                Bekor qilish
+              </button>
+
+              <button
+                type="button"
+                class="btn btn-primary"
+                @click="confirmRevokeSession"
+              >
+                Tugatish
+              </button>
+            </div>
+          </div>
+        </div>
+      </Teleport>
     </div>
-  </AppLayout>
 </template>
 
 <script>
 import axios from 'axios'
-import AppLayout from '../components/AppLayout.vue'
 import SkeletonCard from '../components/SkeletonCard.vue'
 import { useToast } from '../composables/useToast'
 
 export default {
   name: 'SettingsView',
   components: { 
-    AppLayout, 
     SkeletonCard 
   },
   data() {
@@ -289,7 +327,9 @@ export default {
         in_app_notifications: false,
         browser_notifications: false
       },
-      sessions: []
+      sessions: [],
+      showRevokeConfirm: false,
+      sessionIdToRevoke: null
     }
   },
   mounted() {
@@ -353,17 +393,27 @@ export default {
         this.saving = false
       }
     },
-    async revokeSession(sessionId) {
+    revokeSession(sessionId) {
+      this.sessionIdToRevoke = sessionId
+      this.showRevokeConfirm = true
+    },
+    cancelRevoke() {
+      this.showRevokeConfirm = false
+      this.sessionIdToRevoke = null
+    },
+    async confirmRevokeSession() {
+      if (!this.sessionIdToRevoke) return
+      const sessionId = this.sessionIdToRevoke
       const toast = useToast()
-      if (!confirm('Ushbu seansni tizimdan chiqarmoqchimisiz?')) return
       try {
-        // no headers
         await axios.post('/api/auth/sessions/revoke/', { session_id: sessionId })
         toast.success('Seans muvaffaqiyatli tugatildi.')
         this.sessions = this.sessions.filter(s => s.id !== sessionId)
       } catch (err) {
         console.error('Seansni yopishda xatolik:', err)
         toast.error('Seansni yopishda xatolik yuz berdi.')
+      } finally {
+        this.cancelRevoke()
       }
     },
     getDeviceName(ua) {

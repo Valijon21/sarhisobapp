@@ -45,18 +45,16 @@ export default {
     MobileTabBar, 
     MobileNavOverlay 
   },
-  props: {
-    badge: {
-      type: String,
-      default: ''
-    }
-  },
+
   data() {
     return {
       mobileMenuOpen: false
     }
   },
   computed: {
+    badge() {
+      return this.$route.meta?.badge || ''
+    },
     accentColor() {
       const name = this.$route.name
       switch (name) {

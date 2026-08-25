@@ -1,6 +1,7 @@
 <template>
-  <AppLayout badge="AI Assistant">
-    <div class="ai-main-container">
+  <div class="ai-assistant-view">
+    <!-- AI Web Container -->
+    <div class="ai-container">
       <div class="chat-workspace card-glass">
         <!-- Sidebar for past conversations -->
         <div class="chat-sidebar">
@@ -224,18 +225,58 @@
           </div>
         </div>
       </div>
+      <Teleport to="body">
+        <div
+          v-if="showDeleteConfirm"
+          class="custom-modal-overlay"
+          @click="cancelDelete"
+        >
+          <div
+            class="custom-modal-card"
+            @click.stop
+          >
+            <div class="custom-modal-icon">
+              🗑️
+            </div>
+
+            <h3 class="custom-modal-title">
+              Suhbatning o'chirilishi
+            </h3>
+
+            <p class="custom-modal-text">
+              Ushbu suhbat tarixini rostdan ham o'chirishni xohlaysizmi? Bu amalni qaytarib bo'lmaydi.
+            </p>
+
+            <div class="custom-modal-actions">
+              <button
+                type="button"
+                class="btn btn-secondary"
+                @click="cancelDelete"
+              >
+                Bekor qilish
+              </button>
+
+              <button
+                type="button"
+                class="btn btn-danger"
+                @click="confirmDeleteConversation"
+              >
+                Ha, o'chirish
+              </button>
+            </div>
+          </div>
+        </div>
+      </Teleport>
     </div>
-  </AppLayout>
+  </div>
 </template>
 
 <script>
 import axios from 'axios'
 import { useToast } from '../composables/useToast'
-import AppLayout from '../components/AppLayout.vue'
 
 export default {
   name: 'AIAssistantView',
-  components: { AppLayout },
   data() {
     return {
       currentConversationId: null,
@@ -271,7 +312,9 @@ export default {
         { label: 'Vazifalarim', icon: '✅', query: 'Vazifalarim bormi?' },
         { label: 'Eslatmalar', icon: '🔔', query: 'Eslatmalarim bormi?' },
         { label: 'Kunlik odatlar', icon: '🌱', query: 'Bugungi odatlarim nima?' }
-      ]
+      ],
+      showDeleteConfirm: false,
+      conversationIdToDelete: null
     }
   },
   created() {
@@ -351,8 +394,17 @@ export default {
         useToast().error('Yangi suhbat boshlashda xatolik yuz berdi.')
       }
     },
-    async deleteConversation(id) {
-      if (!confirm('Ushbu suhbat tarixini o\'chirishni xohlaysizmi?')) return
+    deleteConversation(id) {
+      this.conversationIdToDelete = id
+      this.showDeleteConfirm = true
+    },
+    cancelDelete() {
+      this.showDeleteConfirm = false
+      this.conversationIdToDelete = null
+    },
+    async confirmDeleteConversation() {
+      if (!this.conversationIdToDelete) return
+      const id = this.conversationIdToDelete
       try {
         await axios.delete(`/api/v1/ai/conversations/${id}/`)
         this.conversations = this.conversations.filter(c => c.id !== id)
@@ -368,6 +420,8 @@ export default {
       } catch (err) {
         console.error('Failed to delete conversation:', err)
         useToast().error('Suhbatni o\'chirishda xatolik yuz berdi.')
+      } finally {
+        this.cancelDelete()
       }
     },
     async refreshConversationsList() {

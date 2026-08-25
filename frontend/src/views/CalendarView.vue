@@ -1,5 +1,5 @@
 <template>
-  <AppLayout badge="Taqvim">
+  <div class="calendar-view">
     <!-- Calendar Subbar Navigation Controls -->
     <div class="calendar-subbar">
       <div class="nav-controls">
@@ -377,18 +377,17 @@
         </form>
       </div>
     </div>
-  </AppLayout>
+  </div>
 </template>
 
 <script>
 import axios from 'axios'
-import AppLayout from '../components/AppLayout.vue'
 import SkeletonCard from '../components/SkeletonCard.vue'
 import { useToast } from '../composables/useToast'
 
 export default {
   name: 'CalendarView',
-  components: { AppLayout, SkeletonCard },
+  components: { SkeletonCard },
   data() {
     return {
       currentView: 'month',

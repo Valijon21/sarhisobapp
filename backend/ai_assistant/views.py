@@ -1,9 +1,10 @@
 import datetime
 import json
 import logging
+import re
 
 from django.utils import timezone
-from django.utils.dateparse import parse_datetime
+from django.utils.dateparse import parse_datetime, parse_date
 from rest_framework import permissions, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -23,7 +24,55 @@ SYSTEM_PROMPT = (
     "2. 'entities': extracted values (e.g. title, remind_at for CREATE_REMINDER; title, priority for CREATE_TASK; task_id for COMPLETE_TASK; task_id, due_at for RESCHEDULE_TASK; search for LIST_TASKS)\n"
     "3. 'requires_confirmation': boolean (true for database writes: CREATE_TASK, CREATE_REMINDER, COMPLETE_TASK, RESCHEDULE_TASK; false for LIST_TASKS, LIST_REMINDERS, LIST_HABITS, DAILY_PLAN, UNKNOWN or when parameters are missing)\n"
     "4. 'reply': string response explaining the action, or listing results, in Uzbek. Make sure to generate a warm, conversational natural paragraph response for list intents summarizing all info, which is directly suitable to read out loud to the user.\n"
+    "\n"
+    "CRITICAL TIME RULES:\n"
+    "- The user's timezone is Asia/Tashkent (UTC+5). ALL datetime values MUST include this offset.\n"
+    "- 'remind_at' and 'due_at' MUST be full ISO 8601 format: YYYY-MM-DDTHH:MM:SS+05:00\n"
+    "- When user says a time like '4:00' or '4 da', interpret it as 04:00 (24-hour). '16:00' means 16:00.\n"
+    "- Time-of-day keywords: 'ertalab/ertalabki' = 04:00-11:59, 'tushdan keyin/kunduzi' = 12:00-17:59, 'kechqurun/kechki' = 18:00-23:59, 'tunda/tungi' = 00:00-03:59.\n"
+    "- If user says 'ertalab 4:00' or 'ertalabki 4:00 ga', remind_at MUST be set to 04:00, NOT 09:00 or any other time.\n"
+    "- NEVER override the user's explicitly stated time with a default. Use the EXACT time the user specified.\n"
+    "- If only a date is given without time, default to 09:00+05:00 for that date.\n"
 )
+
+
+def _parse_robust_datetime(dt_str):
+    """Parse a datetime string robustly, handling ISO 8601, date-only, and HH:MM formats."""
+    if not dt_str:
+        return None
+
+    dt_str = dt_str.strip()
+    import zoneinfo
+    tashkent_tz = zoneinfo.ZoneInfo("Asia/Tashkent")
+
+    # 1. Try standard ISO 8601 parse (handles '2026-08-24T04:00:00+05:00')
+    result = parse_datetime(dt_str)
+    if result:
+        if timezone.is_naive(result):
+            result = timezone.make_aware(result, timezone=tashkent_tz)
+        return result
+
+    # 2. Try date-only parse (handles '2026-08-24')
+    parsed_date = parse_date(dt_str)
+    if parsed_date:
+        return timezone.make_aware(
+            datetime.datetime.combine(parsed_date, datetime.time(9, 0)),
+            timezone=tashkent_tz
+        )
+
+    # 3. Try HH:MM or H:MM format (handles '04:00', '4:00', '16:30')
+    time_match = re.match(r'^(\d{1,2}):(\d{2})$', dt_str)
+    if time_match:
+        hour = int(time_match.group(1))
+        minute = int(time_match.group(2))
+        if 0 <= hour <= 23 and 0 <= minute <= 59:
+            today = timezone.localtime(timezone.now()).date()
+            return timezone.make_aware(
+                datetime.datetime.combine(today, datetime.time(hour, minute)),
+                timezone=tashkent_tz
+            )
+
+    return None
 
 
 class AIChatView(APIView):
@@ -219,19 +268,7 @@ class AIConfirmView(APIView):
             elif intent == "CREATE_REMINDER":
                 title_val = entities.get("title") or "Yangi eslatma"
                 remind_at_str = entities.get("remind_at")
-                remind_at = None
-                if remind_at_str:
-                    remind_at = parse_datetime(remind_at_str)
-                    if not remind_at:
-                        try:
-                            from django.utils.dateparse import parse_date
-                            parsed_date = parse_date(remind_at_str)
-                            if parsed_date:
-                                remind_at = timezone.make_aware(
-                                    datetime.datetime.combine(parsed_date, datetime.time(9, 0))
-                                )
-                        except Exception:
-                            pass
+                remind_at = _parse_robust_datetime(remind_at_str)
 
                 if not remind_at:
                     remind_at = timezone.now() + datetime.timedelta(hours=2)
@@ -253,17 +290,7 @@ class AIConfirmView(APIView):
                 task_id = entities.get("task_id")
                 due_at_str = entities.get("due_at")
                 if task_id and due_at_str:
-                    due_at = parse_datetime(due_at_str)
-                    if not due_at:
-                        try:
-                            from django.utils.dateparse import parse_date
-                            parsed_date = parse_date(due_at_str)
-                            if parsed_date:
-                                due_at = timezone.make_aware(
-                                    datetime.datetime.combine(parsed_date, datetime.time(9, 0))
-                                )
-                        except Exception:
-                            pass
+                    due_at = _parse_robust_datetime(due_at_str)
 
                     if not due_at:
                         due_at = timezone.now() + datetime.timedelta(days=1)

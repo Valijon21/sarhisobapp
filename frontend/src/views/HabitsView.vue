@@ -1,5 +1,5 @@
 <template>
-  <AppLayout badge="Odatlar">
+  <div class="habits-view">
     <div
       class="habits-actions-bar"
       style="display: flex; justify-content: flex-end; margin-bottom: 1.25rem; margin-top: 1rem;"
@@ -296,12 +296,11 @@
         </form>
       </div>
     </div>
-  </AppLayout>
+  </div>
 </template>
 
 <script>
 import axios from 'axios';
-import AppLayout from '../components/AppLayout.vue'
 import SkeletonList from '../components/SkeletonList.vue'
 import AppEmptyState from '../components/AppEmptyState.vue'
 import HabitHeatmap from '../components/HabitHeatmap.vue'
@@ -309,7 +308,7 @@ import { useToast } from '../composables/useToast'
 
 export default {
   name: 'HabitsView',
-  components: { AppLayout, SkeletonList, AppEmptyState, HabitHeatmap },
+  components: { SkeletonList, AppEmptyState, HabitHeatmap },
 
   data() {
     return {

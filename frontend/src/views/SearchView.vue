@@ -1,5 +1,5 @@
 <template>
-  <AppLayout badge="Aqlli Qidiruv">
+  <div class="search-view">
     <!-- Main Content -->
     <main class="search-main-container">
       <div class="search-panel">
@@ -244,18 +244,17 @@
         </div>
       </div>
     </main>
-  </AppLayout>
+  </div>
 </template>
 
 <script>
 import axios from 'axios';
-import AppLayout from '../components/AppLayout.vue';
 import SkeletonList from '../components/SkeletonList.vue';
 import AppEmptyState from '../components/AppEmptyState.vue';
 
 export default {
   name: 'SearchView',
-  components: { AppLayout, SkeletonList, AppEmptyState },
+  components: { SkeletonList, AppEmptyState },
   data() {
     return {
       mobileMenuOpen: false,

@@ -18,42 +18,50 @@ const router = createRouter({
         {
             path: '/',
             name: 'dashboard',
-            component: DashboardView
+            component: DashboardView,
+            meta: { badge: 'Boshqaruv' }
         },
         {
             path: '/calendar',
             name: 'calendar',
-            component: CalendarView
+            component: CalendarView,
+            meta: { badge: 'Taqvim' }
         },
         {
             path: '/habits',
             name: 'habits',
-            component: HabitsView
+            component: HabitsView,
+            meta: { badge: 'Odatlar' }
         },
         {
             path: '/notes',
             name: 'notes',
-            component: NotesView
+            component: NotesView,
+            meta: { badge: 'Eslatmalar' }
         },
         {
             path: '/ai-assistant',
             name: 'ai-assistant',
-            component: AIAssistantView
+            component: AIAssistantView,
+            meta: { badge: 'AI Assistant' }
         },
         {
             path: '/search',
             name: 'search',
-            component: SearchView
+            component: SearchView,
+            meta: { badge: 'Aqlli Qidiruv' }
         },
         {
             path: '/analytics',
             name: 'analytics',
-            component: AnalyticsView
+            component: AnalyticsView,
+            meta: { badge: 'Unumdorlik' }
         },
         {
             path: '/settings',
             name: 'settings',
-            component: SettingsView
+            component: SettingsView,
+            meta: { badge: 'Sozlamalar' }
         },
         {
             path: '/login',
@@ -74,7 +82,7 @@ const router = createRouter({
 })
 
 router.beforeEach((to, from, next) => {
-    const isAuthenticated = !!(localStorage.getItem('access_token') || localStorage.getItem('access'))
+    const isAuthenticated = localStorage.getItem('is_authenticated') === 'true'
 
     if (to.name !== 'login' && to.name !== 'register' && !isAuthenticated) {
         next({ name: 'login' })

@@ -23,7 +23,7 @@ class RegisterSerializer(serializers.Serializer):
 
 
 class VerifyOTPSerializer(serializers.Serializer):
-    telegram_handle = serializers.CharField(max_length=150, required=False, allow_blank=True, default="")
+    telegram_handle = serializers.CharField(max_length=150, required=True, allow_blank=False)
     otp_code = serializers.CharField(max_length=6, required=True)
 
 

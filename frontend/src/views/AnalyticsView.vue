@@ -1,5 +1,5 @@
 <template>
-  <AppLayout badge="Unumdorlik">
+  <div class="analytics-view">
     <!-- Main Container -->
     <main class="analytics-main-container">
       <div class="analytics-panel">
@@ -331,17 +331,16 @@
         </div>
       </div>
     </main>
-  </AppLayout>
+  </div>
 </template>
 
 <script>
 import axios from 'axios'
-import AppLayout from '../components/AppLayout.vue'
 import SkeletonCard from '../components/SkeletonCard.vue'
 
 export default {
   name: 'AnalyticsView',
-  components: { AppLayout, SkeletonCard },
+  components: { SkeletonCard },
   data() {
     return {
       range: 'week',

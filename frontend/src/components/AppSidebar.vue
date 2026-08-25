@@ -61,6 +61,49 @@
     >
       <span class="arrow">{{ isCollapsed ? '→' : '←' }}</span>
     </button>
+
+    <Teleport to="body">
+      <div
+        v-if="showLogoutConfirm"
+        class="custom-modal-overlay"
+        @click="cancelLogout"
+      >
+        <div
+          class="custom-modal-card"
+          @click.stop
+        >
+          <div class="custom-modal-icon">
+            🚪
+          </div>
+
+          <h3 class="custom-modal-title">
+            Tizimdan chiqish
+          </h3>
+
+          <p class="custom-modal-text">
+            Tizimdan chiqishni tasdiqlaysizmi?
+          </p>
+
+          <div class="custom-modal-actions">
+            <button
+              type="button"
+              class="btn btn-secondary"
+              @click="cancelLogout"
+            >
+              Bekor qilish
+            </button>
+
+            <button
+              type="button"
+              class="btn btn-danger"
+              @click="confirmLogout"
+            >
+              Chiqish
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
   </aside>
 </template>
 
@@ -92,6 +135,12 @@ export default {
         el.setAttribute('title', binding.value)
       }
     }
+  created() {
+    if (this.authStore.isAuthenticated && !this.authStore.user) {
+      this.authStore.fetchUserProfile().catch((err) => {
+        console.error('Failed to fetch user profile on startup:', err)
+      })
+    }
   },
   data() {
     return {
@@ -105,7 +154,8 @@ export default {
         { to: '/search', label: 'Qidiruv', icon: Search },
         { to: '/analytics', label: 'Statistika', icon: BarChart3 },
         { to: '/settings', label: 'Sozlamalar', icon: Settings }
-      ]
+      ],
+      showLogoutConfirm: false
     }
   },
   computed: {
@@ -136,10 +186,15 @@ export default {
   },
   methods: {
     handleLogout() {
-      if (confirm('Tizimdan chiqishni tasdiqlaysizmi?')) {
-        this.authStore.logout()
-        this.$router.push('/login')
-      }
+      this.showLogoutConfirm = true
+    },
+    cancelLogout() {
+      this.showLogoutConfirm = false
+    },
+    confirmLogout() {
+      this.showLogoutConfirm = false
+      this.authStore.logout()
+      this.$router.push('/login')
     }
   }
 }

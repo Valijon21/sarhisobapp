@@ -1,5 +1,5 @@
 <template>
-  <AppLayout badge="Boshqaruv">
+  <div class="dashboard-view">
     <!-- Main Body -->
     <main class="dashboard-body">
       <!-- Loading indicator -->
@@ -396,19 +396,18 @@
         </section>
       </div>
     </main>
-  </AppLayout>
+  </div>
 </template>
 
 <script>
 import axios from 'axios';
-import AppLayout from '../components/AppLayout.vue';
 import SkeletonCard from '../components/SkeletonCard.vue';
 import AppEmptyState from '../components/AppEmptyState.vue';
 import { useToast } from '../composables/useToast';
 
 export default {
   name: 'DashboardView',
-  components: { AppLayout, SkeletonCard, AppEmptyState },
+  components: { SkeletonCard, AppEmptyState },
   data() {
     return {
       loading: false,

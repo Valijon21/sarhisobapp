@@ -1,7 +1,6 @@
 from django.urls import path
-from rest_framework_simplejwt.views import TokenRefreshView
-
 from accounts.views import (
+    CookieTokenRefreshView,
     FrontendLogView,
     LoginRequestView,
     LogoutView,
@@ -22,6 +21,6 @@ urlpatterns = [
     path("profile/", UserProfileView.as_view(), name="profile"),
     path("sessions/", UserSessionListView.as_view(), name="session_list"),
     path("sessions/revoke/", UserSessionRevokeView.as_view(), name="session_revoke"),
-    path("token/refresh/", TokenRefreshView.as_view(), name="token_refresh"),
+    path("token/refresh/", CookieTokenRefreshView.as_view(), name="token_refresh"),
     path("logs/", FrontendLogView.as_view(), name="frontend_logs"),
 ]

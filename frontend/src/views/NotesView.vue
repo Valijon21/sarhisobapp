@@ -1,5 +1,4 @@
 <template>
-  <AppLayout badge="Eslatmalar">
     <div class="notes-container">
       <!-- Main Grid -->
       <main class="notes-grid">
@@ -360,29 +359,29 @@
       <Teleport to="body">
         <div
           v-if="showDeleteConfirm"
-          class="esindami-delete-overlay"
+          class="custom-modal-overlay"
           @click="cancelDelete"
         >
           <div
-            class="esindami-delete-modal"
+            class="custom-modal-card"
             @click.stop
           >
-            <div class="esindami-delete-icon">
+            <div class="custom-modal-icon">
               🗑️
             </div>
 
-            <h3 class="esindami-delete-title">
+            <h3 class="custom-modal-title">
               Eslatmaning o'chirilishi
             </h3>
 
-            <p class="esindami-delete-text">
+            <p class="custom-modal-text">
               Ushbu eslatmani rostdan ham o'chirib tashlamoqchimisiz? Bu amalni orqaga qaytarib bo'lmaydi.
             </p>
 
-            <div class="esindami-delete-actions">
+            <div class="custom-modal-actions">
               <button
                 type="button"
-                class="esindami-btn-cancel"
+                class="btn btn-secondary"
                 @click="cancelDelete"
               >
                 Bekor qilish
@@ -390,7 +389,7 @@
 
               <button
                 type="button"
-                class="esindami-btn-confirm"
+                class="btn btn-danger"
                 @click="confirmDeleteNote"
               >
                 Ha, o'chirish
@@ -400,12 +399,9 @@
         </div>
       </Teleport>
     </div>
-  </AppLayout>
 </template>
 
 <script>
-import AppLayout from '../components/AppLayout.vue';
-
 import axios from 'axios';
 
 import { useToast } from '../composables/useToast';
@@ -413,7 +409,6 @@ import { useToast } from '../composables/useToast';
 export default {
 
   name: 'NotesView',
-  components: { AppLayout },
 
   data() {
 
