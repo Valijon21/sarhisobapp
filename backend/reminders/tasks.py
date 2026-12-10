@@ -30,34 +30,47 @@ def process_due_reminders():
         )
 
         for reminder in due_reminders:
-            if reminder.remind_at < threshold:
-                # Mark as MISSED
-                reminder.status = ReminderStatus.MISSED
-                reminder.save()
-                missed_count += 1
-                logger.warn(
-                    "Eslatma muddati o'tib ketganligi sababli 'MISSED' deb belgilandi",
-                    user=reminder.user.email,
-                    reminder_id=str(reminder.id),
-                    remind_at=reminder.remind_at.isoformat(),
-                )
-
-                next_reminder = schedule_next_occurrence(reminder)
-                if next_reminder:
-                    logger.info(
-                        "missed_reminder_rescheduled",
-                        reminder_id=str(reminder.id),
-                        next_reminder_id=str(next_reminder.id),
-                    )
+            # A savepoint per reminder: one broken reminder must not roll back the whole batch.
+            try:
+                with transaction.atomic():
+                    missed = process_reminder(reminder, threshold)
+            except Exception:
+                logger.exception("reminder_processing_failed", reminder_id=str(reminder.id))
                 continue
-
-            next_reminder = trigger_reminder_occurrence(reminder)
-            create_notification_for_reminder(reminder)
-            processed_count += 1
-            logger.info(
-                "reminder_delivery_created",
-                reminder_id=str(reminder.id),
-                next_reminder_id=str(next_reminder.id) if next_reminder else None,
-            )
+            if missed:
+                missed_count += 1
+            else:
+                processed_count += 1
 
     return {"processed_count": processed_count, "missed_count": missed_count}
+
+
+def process_reminder(reminder, threshold):
+    """Mark one due reminder as missed or sent. Returns True when it was missed."""
+    if reminder.remind_at < threshold:
+        reminder.status = ReminderStatus.MISSED
+        reminder.save()
+        logger.warning(
+            "Eslatma muddati o'tib ketganligi sababli 'MISSED' deb belgilandi",
+            user=reminder.user.email,
+            reminder_id=str(reminder.id),
+            remind_at=reminder.remind_at.isoformat(),
+        )
+
+        next_reminder = schedule_next_occurrence(reminder)
+        if next_reminder:
+            logger.info(
+                "missed_reminder_rescheduled",
+                reminder_id=str(reminder.id),
+                next_reminder_id=str(next_reminder.id),
+            )
+        return True
+
+    next_reminder = trigger_reminder_occurrence(reminder)
+    create_notification_for_reminder(reminder)
+    logger.info(
+        "reminder_delivery_created",
+        reminder_id=str(reminder.id),
+        next_reminder_id=str(next_reminder.id) if next_reminder else None,
+    )
+    return False

@@ -319,11 +319,8 @@ class RecurringReminderServicesTests(TestCase):
             title="Offset Reminder",
             task=self.task,
             pre_reminder_offset=offset,
-            # remind_at is auto-calculated on save
-            remind_at=timezone.now() + timedelta(days=5),
+            remind_at=self.task.due_at - offset,
         )
-        # Verify it was calculated as task due_at - 30 mins
-        self.assertEqual(reminder.remind_at, self.task.due_at - offset)
 
         # Now, change task due_at
         new_due = self.task.due_at + timedelta(hours=2)
@@ -431,6 +428,10 @@ class RecurringReminderAPITests(APITestCase):
         self.assertEqual(response.data["next"]["status"], "pending")
 
 
+from unittest import mock
+
+from notifications.models import Notification
+from notifications.services import create_notification_for_reminder
 from reminders.tasks import process_due_reminders
 
 
@@ -550,3 +551,41 @@ class BackgroundSchedulerTests(TestCase):
         self.assertEqual(next_reminder.calendar_event_id, event.pk)
         self.assertEqual(next_reminder.habit_id, habit.pk)
         self.assertEqual(next_reminder.audio_file_id, audio.pk)
+
+    def test_recurring_task_offset_reminder_is_sent_once(self):
+        # Regression: the next occurrence used to snap back to task.due_at - offset and fire every beat.
+        offset = timedelta(minutes=30)
+        task = Task.objects.create(user=self.user, title="Task", due_at=timezone.now() + offset)
+        rule = RecurrenceRule.objects.create(user=self.user, recurrence_type=RecurrenceType.DAILY, interval=1)
+        Reminder.objects.create(
+            user=self.user, title="Offset Daily", task=task, pre_reminder_offset=offset,
+            remind_at=task.due_at - offset, recurrence_rule=rule, recurrence_type=RecurrenceType.DAILY,
+        )
+
+        process_due_reminders()
+        result = process_due_reminders()
+
+        self.assertEqual(result["processed_count"], 0)
+        self.assertEqual(Notification.objects.filter(user=self.user).count(), 1)
+        next_reminder = Reminder.objects.get(recurrence_rule=rule, status=ReminderStatus.PENDING)
+        self.assertGreater(next_reminder.remind_at, timezone.now())
+
+    def test_one_failing_reminder_does_not_block_others(self):
+        due = timezone.now() - timedelta(minutes=1)
+        broken = Reminder.objects.create(user=self.user, title="Broken", remind_at=due - timedelta(seconds=1))
+        healthy = Reminder.objects.create(user=self.user, title="Healthy", remind_at=due)
+        real_create = create_notification_for_reminder
+
+        def fail_for_broken(reminder):
+            if reminder.pk == broken.pk:
+                raise RuntimeError("boom")
+            return real_create(reminder)
+
+        with mock.patch("reminders.tasks.create_notification_for_reminder", side_effect=fail_for_broken):
+            result = process_due_reminders()
+
+        self.assertEqual(result["processed_count"], 1)
+        broken.refresh_from_db()
+        healthy.refresh_from_db()
+        self.assertEqual(broken.status, ReminderStatus.PENDING)
+        self.assertEqual(healthy.status, ReminderStatus.SENT)

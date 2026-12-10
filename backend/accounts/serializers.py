@@ -88,20 +88,14 @@ class UserProfileSerializer(serializers.Serializer):
     first_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
     last_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
     email = serializers.EmailField(read_only=True)
-    telegram_handle = serializers.CharField(max_length=150, required=False)
+    # The handle comes from the Telegram bot; editing it here would let users squat other handles.
+    telegram_handle = serializers.CharField(read_only=True)
     telegram_chat_id = serializers.CharField(max_length=100, read_only=True)
     timezone = serializers.CharField(max_length=150, required=False)
     email_notifications = serializers.BooleanField(required=False)
     telegram_notifications = serializers.BooleanField(required=False)
     in_app_notifications = serializers.BooleanField(required=False)
     browser_notifications = serializers.BooleanField(required=False)
-
-    def validate_telegram_handle(self, value):
-        user = self.context["request"].user
-        # Check uniqueness, excluding the current user's profile
-        if UserProfile.objects.exclude(user=user).filter(telegram_handle=value).exists():
-            raise serializers.ValidationError("This Telegram handle is already in use.")
-        return value
 
     def validate_timezone(self, value):
         try:
@@ -125,7 +119,6 @@ class UserProfileSerializer(serializers.Serializer):
         user.last_name = validated_data.get("last_name", user.last_name)
         user.save()
 
-        profile.telegram_handle = validated_data.get("telegram_handle", profile.telegram_handle)
         profile.timezone = validated_data.get("timezone", profile.timezone)
         profile.email_notifications = validated_data.get("email_notifications", profile.email_notifications)
         profile.telegram_notifications = validated_data.get("telegram_notifications", profile.telegram_notifications)

@@ -10,6 +10,7 @@ from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient, APITestCase
 from common.telegram import get_otp_reply_markup
+from accounts.models import UserProfile
 
 User = get_user_model()
 
@@ -360,13 +361,13 @@ class PasswordlessAuthenticationTests(APITestCase):
         response = self.client.patch(self.profile_url, patch_data, format="json")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data["first_name"], "Valisher-New")
-        self.assertEqual(response.data["telegram_handle"], "valisher_new_tg")
+        self.assertEqual(response.data["telegram_handle"], "valisher_tg")
 
         user.refresh_from_db()
         self.assertEqual(user.first_name, "Valisher-New")
-        self.assertEqual(user.profile.telegram_handle, "valisher_new_tg")
+        self.assertEqual(user.profile.telegram_handle, "valisher_tg")
 
-    def test_patch_profile_duplicate_telegram_handle_fails(self):
+    def test_patch_profile_cannot_take_another_users_handle(self):
         # Register and verify two users
         # User 1
         self.client.post(self.register_url, self.register_data, format="json")
@@ -386,10 +387,12 @@ class PasswordlessAuthenticationTests(APITestCase):
 
         # Authenticate User 1 and try to set handle to mansur_tg
         self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {access_token1}")
-        patch_data = {"telegram_handle": "mansur_tg"}
+        # A different case used to pass the uniqueness check and break login for the real owner.
+        patch_data = {"telegram_handle": "Mansur_TG"}
         response = self.client.patch(self.profile_url, patch_data, format="json")
-        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-        self.assertIn("telegram_handle", response.data)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["telegram_handle"], "valisher_tg")
+        self.assertEqual(UserProfile.objects.filter(telegram_handle__iexact="mansur_tg").count(), 1)
 
     def test_profile_endpoint_unauthenticated_fails(self):
         # Try GET

@@ -69,12 +69,12 @@
           </div>
 
           <div class="form-group">
-            <label>Telegram taxallusi (Username)</label>
+            <label>Telegram taxallusi (Faqat ko'rish uchun)</label>
             <input
-              v-model="profile.telegram_handle"
               type="text"
-              placeholder="Telegram @handle..."
-              class="form-input"
+              :value="profile.telegram_handle"
+              disabled
+              class="form-input disabled-input"
             >
           </div>
 
@@ -405,8 +405,7 @@ export default {
         // no headers
         const payload = {
           first_name: this.profile.first_name,
-          last_name: this.profile.last_name,
-          telegram_handle: this.profile.telegram_handle
+          last_name: this.profile.last_name
         }
         await axios.patch('/api/auth/profile/', payload)
         toast.success('Profil ma’lumotlari muvaffaqiyatli saqlandi.')
