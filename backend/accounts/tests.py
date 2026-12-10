@@ -441,7 +441,6 @@ class PasswordlessAuthenticationTests(APITestCase):
         self.client.post(self.register_url, self.register_data, format="json")
         user = User.objects.get(username="valisher_tg")
         profile = user.profile
-        self.assertTrue(profile.email_notifications)
         self.assertTrue(profile.telegram_notifications)
         self.assertTrue(profile.in_app_notifications)
         self.assertTrue(profile.browser_notifications)
@@ -458,20 +457,17 @@ class PasswordlessAuthenticationTests(APITestCase):
         # Authenticate and PATCH profiles
         self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {access_token}")
         patch_data = {
-            "email_notifications": False,
             "telegram_notifications": False,
             "in_app_notifications": False,
             "browser_notifications": False,
         }
         response = self.client.patch(self.profile_url, patch_data, format="json")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertFalse(response.data["email_notifications"])
         self.assertFalse(response.data["telegram_notifications"])
         self.assertFalse(response.data["in_app_notifications"])
         self.assertFalse(response.data["browser_notifications"])
 
         user.refresh_from_db()
-        self.assertFalse(user.profile.email_notifications)
         self.assertFalse(user.profile.telegram_notifications)
         self.assertFalse(user.profile.in_app_notifications)
         self.assertFalse(user.profile.browser_notifications)

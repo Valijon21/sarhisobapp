@@ -462,7 +462,6 @@ class UserProfileView(APIView):
             "telegram_handle": user.profile.telegram_handle,
             "telegram_chat_id": user.profile.telegram_chat_id,
             "timezone": user.profile.timezone,
-            "email_notifications": user.profile.email_notifications,
             "telegram_notifications": user.profile.telegram_notifications,
             "in_app_notifications": user.profile.in_app_notifications,
             "browser_notifications": user.profile.browser_notifications,

@@ -1,10 +1,7 @@
 from datetime import timedelta
-from smtplib import SMTPException
 
 import structlog
 from celery import shared_task
-from django.conf import settings
-from django.core.mail import send_mail
 from django.db.models import F, Q
 from django.utils import timezone
 from kombu.exceptions import KombuError
@@ -22,7 +19,7 @@ RECOVERY_BATCH_SIZE = 100
 def ready_deliveries(now):
     return NotificationDelivery.objects.filter(
         status=NotificationStatus.PENDING,
-        channel__in=[NotificationChannel.TELEGRAM, NotificationChannel.EMAIL, NotificationChannel.BROWSER],
+        channel__in=[NotificationChannel.TELEGRAM, NotificationChannel.BROWSER],
         attempts__lt=MAX_ATTEMPTS,
     ).filter(Q(retry_at__isnull=True) | Q(retry_at__lte=now))
 
@@ -50,23 +47,7 @@ def dispatch_delivery_job(delivery_id: str):
     notification = delivery.notification
     profile = getattr(notification.user, "profile", None)
     try:
-        if delivery.channel == NotificationChannel.EMAIL:
-            message_id = None
-            if not profile or not profile.email_notifications:
-                raise TelegramDeliveryError("email_notifications_disabled")
-            recipient = notification.user.email
-            if not recipient or recipient.rpartition("@")[2].lower().endswith(".local"):
-                raise TelegramDeliveryError("email_recipient_not_configured")
-            if not settings.EMAIL_HOST or not settings.DEFAULT_FROM_EMAIL:
-                raise TelegramDeliveryError("email_delivery_not_configured")
-            try:
-                subject = " ".join(notification.title.splitlines())
-                accepted = send_mail(subject, notification.message, settings.DEFAULT_FROM_EMAIL, [recipient])
-            except (SMTPException, OSError) as exc:
-                raise TelegramDeliveryError("email_response_unconfirmed", uncertain=True) from exc
-            if not accepted:
-                raise TelegramDeliveryError("email_delivery_rejected")
-        elif delivery.channel == NotificationChannel.BROWSER:
+        if delivery.channel == NotificationChannel.BROWSER:
             message_id = None
             if not profile or not profile.browser_notifications:
                 raise TelegramDeliveryError("browser_notifications_disabled")

@@ -3,7 +3,6 @@ from unittest.mock import patch
 
 import requests
 from django.conf import settings
-from django.core import mail
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.test import TestCase, override_settings
@@ -150,7 +149,6 @@ class NotificationServiceTests(TestCase):
         self.profile = UserProfile.objects.create(
             user=self.user,
             timezone="UTC",
-            email_notifications=True,
             telegram_notifications=False,  # disabled
             in_app_notifications=True,
             browser_notifications=True,
@@ -173,21 +171,10 @@ class NotificationServiceTests(TestCase):
             dict(notification.deliveries.values_list("channel", "status")),
             {
                 NotificationChannel.IN_APP: NotificationStatus.SENT,
-                NotificationChannel.EMAIL: NotificationStatus.FAILED,
                 NotificationChannel.BROWSER: NotificationStatus.FAILED,
             },
         )
         enqueue.assert_not_called()
-
-    @override_settings(EMAIL_HOST="smtp.example.invalid", DEFAULT_FROM_EMAIL="notify@example.invalid")
-    def test_smtp_enabled_email_is_delivered_once(self):
-        with self.captureOnCommitCallbacks(execute=True):
-            notification = create_notification_for_reminder(self.reminder)
-        delivery = notification.deliveries.get(channel=NotificationChannel.EMAIL)
-        self.assertEqual(delivery.status, NotificationStatus.SENT)
-        dispatch_delivery_job(str(delivery.pk))
-        self.assertEqual(len(mail.outbox), 1)
-        self.assertEqual(mail.outbox[0].to, [self.user.email])
 
 
     @patch("notifications.services.enqueue_delivery")

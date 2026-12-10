@@ -1,5 +1,4 @@
 import structlog
-from django.conf import settings
 from django.db import transaction
 
 from notifications.browser_push import browser_push_configured
@@ -36,17 +35,6 @@ def create_notification_for_reminder(reminder: Reminder) -> Notification:
                 channel=NotificationChannel.IN_APP,
                 status=NotificationStatus.SENT,
                 attempts=1,
-            )
-        )
-
-    if profile and profile.email_notifications:
-        email_configured = settings.EMAIL_HOST and settings.DEFAULT_FROM_EMAIL
-        deliveries.append(
-            NotificationDelivery(
-                notification=notification,
-                channel=NotificationChannel.EMAIL,
-                status=NotificationStatus.PENDING if email_configured else NotificationStatus.FAILED,
-                error_message=None if email_configured else "email_delivery_not_configured",
             )
         )
 

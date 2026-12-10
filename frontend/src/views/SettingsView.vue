@@ -172,17 +172,6 @@
             </label>
 
             <label class="toggle-switch-wrapper">
-              <span>Email orqali (Pochta xabarlari)</span>
-              <span class="toggle-switch">
-                <input
-                  v-model="profile.email_notifications"
-                  type="checkbox"
-                >
-                <span class="toggle-slider" />
-              </span>
-            </label>
-
-            <label class="toggle-switch-wrapper">
               <span>Dastur ichida (Tizim bildirishnomalari)</span>
               <span class="toggle-switch">
                 <input
@@ -331,7 +320,6 @@ export default {
         telegram_chat_id: '',
         email: '',
         timezone: 'Asia/Tashkent',
-        email_notifications: false,
         telegram_notifications: false,
         in_app_notifications: false,
         browser_notifications: false
@@ -423,7 +411,6 @@ export default {
         // no headers
         const payload = {
           timezone: this.profile.timezone,
-          email_notifications: this.profile.email_notifications,
           telegram_notifications: this.profile.telegram_notifications,
           in_app_notifications: this.profile.in_app_notifications,
           browser_notifications: this.profile.browser_notifications

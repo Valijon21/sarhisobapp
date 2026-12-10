@@ -17,7 +17,7 @@ class BrowserPushSubscription(UUIDModel):
 
 class NotificationChannel(models.TextChoices):
     IN_APP = "in_app", "In-App"
-    EMAIL = "email", "Email"
+    EMAIL = "email", "Email"  # retired channel; kept so old delivery rows still validate
     TELEGRAM = "telegram", "Telegram"
     BROWSER = "browser", "Browser"
 

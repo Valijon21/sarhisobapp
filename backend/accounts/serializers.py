@@ -92,7 +92,6 @@ class UserProfileSerializer(serializers.Serializer):
     telegram_handle = serializers.CharField(read_only=True)
     telegram_chat_id = serializers.CharField(max_length=100, read_only=True)
     timezone = serializers.CharField(max_length=150, required=False)
-    email_notifications = serializers.BooleanField(required=False)
     telegram_notifications = serializers.BooleanField(required=False)
     in_app_notifications = serializers.BooleanField(required=False)
     browser_notifications = serializers.BooleanField(required=False)
@@ -120,7 +119,6 @@ class UserProfileSerializer(serializers.Serializer):
         user.save()
 
         profile.timezone = validated_data.get("timezone", profile.timezone)
-        profile.email_notifications = validated_data.get("email_notifications", profile.email_notifications)
         profile.telegram_notifications = validated_data.get("telegram_notifications", profile.telegram_notifications)
         profile.in_app_notifications = validated_data.get("in_app_notifications", profile.in_app_notifications)
         profile.browser_notifications = validated_data.get("browser_notifications", profile.browser_notifications)
