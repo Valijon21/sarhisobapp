@@ -278,6 +278,8 @@ FRONTEND_LOGIN_URL = env("FRONTEND_LOGIN_URL", default="https://sarhisob.uz/logi
 # AI Assistant
 GEMINI_API_KEY = env("GEMINI_API_KEY", default=None)
 GEMINI_MODEL = env("GEMINI_MODEL", default="gemini-3.5-flash-lite")
+# "deepseek" or "gemini" forces that provider; empty picks DeepSeek, then Gemini, by which key is set.
+AI_PROVIDER = env("AI_PROVIDER", default="").lower()
 DEEPSEEK_API_KEY = env("DEEPSEEK_API_KEY", default=None)
 OPENAI_API_KEY = env("OPENAI_API_KEY", default=None)
 

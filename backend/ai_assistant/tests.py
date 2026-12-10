@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 from rest_framework import status
+from django.test import TestCase, override_settings
 from rest_framework.test import APITestCase
 
 from accounts.models import UserProfile
@@ -213,3 +214,24 @@ class AIChatContextTests(APITestCase):
     def test_naive_time_is_read_in_user_timezone(self):
         parsed = _parse_robust_datetime("2026-12-11T09:00:00", ZoneInfo("Asia/Tashkent"))
         self.assertEqual(parsed, datetime.datetime(2026, 12, 11, 4, 0, tzinfo=datetime.timezone.utc))
+
+
+class AIProviderChoiceTests(TestCase):
+    def pick(self, **conf):
+        from ai_assistant.providers import get_ai_provider
+
+        base = {"AI_PROVIDER": "", "DEEPSEEK_API_KEY": None, "GEMINI_API_KEY": None}
+        with override_settings(**{**base, **conf}):
+            return type(get_ai_provider()).__name__
+
+    def test_auto_prefers_deepseek_then_gemini(self):
+        self.assertEqual(self.pick(DEEPSEEK_API_KEY="d", GEMINI_API_KEY="g"), "DeepSeekProvider")
+        self.assertEqual(self.pick(GEMINI_API_KEY="g"), "GeminiProvider")
+        self.assertEqual(self.pick(), "MockAIProvider")
+
+    def test_explicit_choice_wins_over_key_order(self):
+        self.assertEqual(self.pick(AI_PROVIDER="gemini", DEEPSEEK_API_KEY="d", GEMINI_API_KEY="g"), "GeminiProvider")
+        self.assertEqual(self.pick(AI_PROVIDER="deepseek", DEEPSEEK_API_KEY="d", GEMINI_API_KEY="g"), "DeepSeekProvider")
+
+    def test_explicit_choice_without_its_key_falls_back_to_mock(self):
+        self.assertEqual(self.pick(AI_PROVIDER="gemini", DEEPSEEK_API_KEY="d"), "MockAIProvider")

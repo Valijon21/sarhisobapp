@@ -201,11 +201,16 @@ class MockAIProvider(AIProviderBase):
 
 
 def get_ai_provider() -> AIProviderBase:
+    choice = getattr(settings, "AI_PROVIDER", "")
     deepseek_key = getattr(settings, "DEEPSEEK_API_KEY", None)
-    if deepseek_key:
-        return DeepSeekProvider(deepseek_key)
+    gemini_key = getattr(settings, "GEMINI_API_KEY", None)
 
-    api_key = getattr(settings, "GEMINI_API_KEY", None)
-    if api_key:
-        return GeminiProvider(api_key)
+    if choice == "gemini" and gemini_key:
+        return GeminiProvider(gemini_key)
+    if choice in ("", "deepseek") and deepseek_key:
+        return DeepSeekProvider(deepseek_key)
+    if choice == "" and gemini_key:
+        return GeminiProvider(gemini_key)
+    if choice:
+        logger.warning("AI_PROVIDER=%s has no usable API key; using the mock provider", choice)
     return MockAIProvider()
