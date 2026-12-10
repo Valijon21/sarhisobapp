@@ -1,7 +1,9 @@
+import base64
 import datetime
 import json
 import logging
 import re
+import time
 
 import requests
 from django.conf import settings
@@ -16,30 +18,45 @@ class AIProviderBase:
 
 
 class GeminiProvider(AIProviderBase):
-    def __init__(self, api_key):
+    def __init__(self, api_key, model=None):
         self.api_key = api_key
-        model = settings.GEMINI_MODEL
+        model = model or settings.GEMINI_MODEL
         self.url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
-    def generate(self, prompt, system_instruction=None) -> str:
+    def generate(self, prompt, system_instruction=None, audio=None) -> str:
+        """`audio` is an optional (bytes, mime_type) pair sent inline next to the prompt."""
         headers = {"Content-Type": "application/json", "x-goog-api-key": self.api_key}
-        payload = {"contents": [{"parts": [{"text": prompt}]}]}
+        parts = [{"text": prompt}]
+        if audio:
+            parts.append({"inlineData": {"mimeType": audio[1], "data": base64.b64encode(audio[0]).decode()}})
+        payload = {"contents": [{"parts": parts}]}
         if system_instruction:
             payload["systemInstruction"] = {"parts": [{"text": system_instruction}]}
 
-        # Request JSON mode if possible
-        payload["generationConfig"] = {"responseMimeType": "application/json"}
+        # JSON mode only when JSON was asked for: it turns plain-text answers (insights) into JSON objects.
+        if "json" in f"{prompt} {system_instruction or ''}".lower():
+            payload["generationConfig"] = {"responseMimeType": "application/json", "temperature": 0.2}
 
         try:
-            res = requests.post(self.url, headers=headers, json=payload, timeout=15)
+            res = self._post(headers, payload, timeout=60 if audio else 15)
             res.raise_for_status()
-            res_json = res.json()
-            # Extract content from response
-            text = res_json["candidates"][0]["content"]["parts"][0]["text"]
-            return text
+            candidates = res.json().get("candidates") or []
+            parts = candidates[0].get("content", {}).get("parts") if candidates else None
+            if not parts:
+                reason = candidates[0].get("finishReason") if candidates else "no_candidates"
+                raise ValueError(f"Gemini returned no text ({reason})")
+            return parts[0]["text"]
         except Exception as e:
-            logger.error(f"Gemini API request failed: {e}")
+            logger.error(f"Gemini API request failed: {type(e).__name__}: {e}")
             raise
+
+    def _post(self, headers, payload, timeout):
+        # One retry for rate limits and transient server errors.
+        res = requests.post(self.url, headers=headers, json=payload, timeout=timeout)
+        if res.status_code in (429, 500, 502, 503, 504):
+            time.sleep(1.5)
+            res = requests.post(self.url, headers=headers, json=payload, timeout=timeout)
+        return res
 
 
 class DeepSeekProvider(AIProviderBase):

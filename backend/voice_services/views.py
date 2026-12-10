@@ -8,6 +8,7 @@ from rest_framework.views import APIView
 from voice_services.providers import get_stt_provider, get_tts_provider
 
 logger = logging.getLogger("voice_services")
+MAX_AUDIO_BYTES = 10 * 1024 * 1024
 
 
 class TTSSynthesizeView(APIView):
@@ -46,9 +47,14 @@ class STTTranscribeView(APIView):
         if not audio_file:
             return Response({"error": "Audio fayl yuklanmadi."}, status=status.HTTP_400_BAD_REQUEST)
 
+        if audio_file.size == 0:
+            return Response({"error": "Audio fayl bo'sh."}, status=status.HTTP_400_BAD_REQUEST)
+        if audio_file.size > MAX_AUDIO_BYTES:
+            return Response({"error": "Audio fayl hajmi 10 MB dan oshmasligi kerak."}, status=status.HTTP_400_BAD_REQUEST)
+
         try:
             audio_bytes = audio_file.read()
-            logger.info(f"STT: Received file='{audio_file.name}' size={audio_file.size} bytes type='{audio_file.content_type}' first_bytes={repr(audio_bytes[:20])}")
+            logger.info(f"STT: Received file='{audio_file.name}' size={audio_file.size} bytes type='{audio_file.content_type}'")
             provider = get_stt_provider()
             transcription = provider.transcribe(audio_bytes, filename=audio_file.name)
 

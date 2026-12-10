@@ -235,3 +235,39 @@ class AIProviderChoiceTests(TestCase):
 
     def test_explicit_choice_without_its_key_falls_back_to_mock(self):
         self.assertEqual(self.pick(AI_PROVIDER="gemini", DEEPSEEK_API_KEY="d"), "MockAIProvider")
+
+
+class GeminiProviderTests(TestCase):
+    def call(self, prompt, system="", response=None):
+        from ai_assistant.providers import GeminiProvider
+
+        response = response or mock.Mock(
+            status_code=200, raise_for_status=lambda: None,
+            json=lambda: {"candidates": [{"content": {"parts": [{"text": "ok"}]}}]},
+        )
+        with mock.patch("ai_assistant.providers.requests.post", return_value=response) as post:
+            result = GeminiProvider("k").generate(prompt, system_instruction=system)
+        return result, post.call_args.kwargs["json"]
+
+    def test_json_mode_only_when_json_is_requested(self):
+        _, plain = self.call("Give a short markdown tip", "Write markdown")
+        _, asked = self.call("x", "Always output a JSON object")
+        self.assertNotIn("generationConfig", plain)
+        self.assertEqual(asked["generationConfig"]["responseMimeType"], "application/json")
+
+    def test_blocked_answer_raises_a_clear_error(self):
+        blocked = mock.Mock(status_code=200, raise_for_status=lambda: None,
+                            json=lambda: {"candidates": [{"finishReason": "SAFETY"}]})
+        with self.assertRaisesMessage(ValueError, "SAFETY"):
+            self.call("x", response=blocked)
+
+    def test_rate_limit_is_retried_once(self):
+        from ai_assistant.providers import GeminiProvider
+
+        limited = mock.Mock(status_code=429)
+        good = mock.Mock(status_code=200, raise_for_status=lambda: None,
+                         json=lambda: {"candidates": [{"content": {"parts": [{"text": "ok"}]}}]})
+        with mock.patch("ai_assistant.providers.requests.post", side_effect=[limited, good]) as post, \
+                mock.patch("ai_assistant.providers.time.sleep"):
+            self.assertEqual(GeminiProvider("k").generate("x"), "ok")
+        self.assertEqual(post.call_count, 2)

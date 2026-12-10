@@ -3,10 +3,11 @@ import os
 from unittest.mock import Mock, patch
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from rest_framework import status
 from rest_framework.test import APITestCase
 
+from voice_services import providers
 from voice_services.providers import MockSTTProvider, MockTTSProvider
 
 User = get_user_model()
@@ -74,3 +75,66 @@ class LocalWhisperTempFileTests(TestCase):
 
         self.assertNotEqual(paths[0], paths[1])
         self.assertFalse(any(os.path.exists(p) for p in paths))
+
+
+class GeminiSTTTests(TestCase):
+    def provider(self):
+        return providers.GeminiSTTProvider()
+
+    def run_stt(self, audio=b"audio", filename="speech.webm", reply="  salom  "):
+        response = Mock(status_code=200, raise_for_status=lambda: None,
+                        json=lambda: {"candidates": [{"content": {"parts": [{"text": reply}]}}]})
+        with override_settings(GEMINI_API_KEY="k", GEMINI_STT_MODEL="stt-model"), \
+                patch("ai_assistant.providers.requests.post", return_value=response) as post:
+            text = self.provider().transcribe(audio, filename=filename)
+        return text, post
+
+    def test_sends_audio_inline_with_the_right_mime_type_and_model(self):
+        text, post = self.run_stt(b"abc", "user_speech.webm")
+        body = post.call_args.kwargs["json"]
+        self.assertEqual(text, "salom")
+        self.assertIn("stt-model", post.call_args.args[0])
+        inline = body["contents"][0]["parts"][1]["inlineData"]
+        self.assertEqual(inline, {"mimeType": "audio/webm", "data": "YWJj"})
+        self.assertNotIn("generationConfig", body)  # plain text answer, not JSON mode
+        self.assertGreaterEqual(post.call_args.kwargs["timeout"], 30)
+
+    def test_unsupported_format_and_oversized_audio_are_rejected_before_any_request(self):
+        for audio, name in ((b"x", "voice.caf"), (b"x" * (providers.GeminiSTTProvider.MAX_BYTES + 1), "big.wav")):
+            with patch("ai_assistant.providers.requests.post") as post, override_settings(GEMINI_API_KEY="k"):
+                with self.assertRaises(ValueError):
+                    self.provider().transcribe(audio, filename=name)
+            post.assert_not_called()
+
+    def test_provider_choice(self):
+        cases = [
+            ({"AI_PROVIDER": "gemini", "GEMINI_API_KEY": "g", "OPENAI_API_KEY": "o"}, "GeminiSTTProvider"),
+            ({"AI_PROVIDER": "", "GEMINI_API_KEY": "g", "OPENAI_API_KEY": "o"}, "OpenAIWhisperSTTProvider"),
+            ({"AI_PROVIDER": "", "GEMINI_API_KEY": "g", "OPENAI_API_KEY": None}, "GeminiSTTProvider"),
+            ({"AI_PROVIDER": "deepseek", "GEMINI_API_KEY": "g", "OPENAI_API_KEY": None}, None),
+        ]
+        for conf, expected in cases:
+            with override_settings(**conf):
+                name = type(providers.get_stt_provider()).__name__
+            if expected:
+                self.assertEqual(name, expected)
+            else:
+                self.assertNotEqual(name, "GeminiSTTProvider")
+
+
+class STTUploadValidationTests(APITestCase):
+    def setUp(self):
+        self.client.force_authenticate(user=User.objects.create_user(username="stt", email="stt@example.com", password="pw12345678"))  # nosec
+
+    def post(self, content):
+        upload = io.BytesIO(content)
+        upload.name = "s.webm"
+        with patch("voice_services.views.get_stt_provider") as provider:
+            res = self.client.post("/api/v1/voice/transcribe/", {"file": upload}, format="multipart")
+        return res, provider
+
+    def test_empty_and_oversized_uploads_get_400_without_calling_the_provider(self):
+        for content in (b"", b"x" * (10 * 1024 * 1024 + 1)):
+            res, provider = self.post(content)
+            self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+            provider.assert_not_called()
