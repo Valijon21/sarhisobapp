@@ -1,10 +1,13 @@
 from django.utils.dateparse import parse_datetime
+import structlog
 from rest_framework import permissions, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from common.pagination import OptionalPageNumberPagination
 from search.services import global_search
+
+logger = structlog.get_logger(__name__)
 
 
 class GlobalSearchView(APIView):
@@ -34,9 +37,10 @@ class GlobalSearchView(APIView):
 
         try:
             results = global_search(request.user, query, item_type=item_type, filters=filters)
-        except Exception as e:
+        except Exception:
+            logger.exception("request_failed")
             return Response(
-                {"error": f"Qidiruvda xatolik yuz berdi: {e}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR
+                {"error": "Qidiruvda xatolik yuz berdi."}, status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
         paginator = OptionalPageNumberPagination()
         page = paginator.paginate_queryset(results, request)

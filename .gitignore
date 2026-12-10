@@ -73,3 +73,12 @@ tmp/
 # OS files
 .DS_Store
 Thumbs.db
+
+# Local scratch output
+backend/attachments/
+backend/test_out*.txt
+frontend/eslint_errors.txt
+frontend/read_log_errors.js
+git_log_output.txt
+verify_output*.txt
+/a

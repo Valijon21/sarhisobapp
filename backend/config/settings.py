@@ -190,7 +190,8 @@ structlog.configure(
         structlog.processors.add_log_level,
         structlog.processors.TimeStamper(fmt="iso", utc=True),
         structlog.processors.StackInfoRenderer(),
-        structlog.dev.ConsoleRenderer(colors=True) if DEBUG else structlog.processors.JSONRenderer(),
+        # Rendering happens once, in the LOGGING formatters below; rendering here too double-encoded every line.
+        structlog.stdlib.ProcessorFormatter.wrap_for_formatter,
     ],
     context_class=dict,
     logger_factory=structlog.stdlib.LoggerFactory(),
@@ -212,10 +213,12 @@ LOGGING = {
         "json": {
             "()": "structlog.stdlib.ProcessorFormatter",
             "processor": structlog.processors.JSONRenderer(),
+            "foreign_pre_chain": [structlog.processors.add_log_level, structlog.processors.TimeStamper(fmt="iso", utc=True)],
         },
         "console": {
             "()": "structlog.stdlib.ProcessorFormatter",
             "processor": structlog.dev.ConsoleRenderer(colors=True),
+            "foreign_pre_chain": [structlog.processors.add_log_level, structlog.processors.TimeStamper(fmt="iso", utc=True)],
         },
     },
     "handlers": {

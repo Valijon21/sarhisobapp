@@ -31,9 +31,10 @@ class TTSSynthesizeView(APIView):
             response = HttpResponse(audio_bytes, content_type="audio/wav")
             response["Content-Disposition"] = 'attachment; filename="synthesis.wav"'
             return response
-        except Exception as e:
+        except Exception:
+            logger.exception("request_failed")
             return Response(
-                {"error": f"Audio sintez qilishda xatolik: {e}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR
+                {"error": "Audio sintez qilishda xatolik yuz berdi."}, status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
 
@@ -52,5 +53,6 @@ class STTTranscribeView(APIView):
             transcription = provider.transcribe(audio_bytes, filename=audio_file.name)
 
             return Response({"text": transcription})
-        except Exception as e:
-            return Response({"error": f"Ovozni aniqlashda xatolik: {e}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        except Exception:
+            logger.exception("request_failed")
+            return Response({"error": "Ovozni aniqlashda xatolik yuz berdi."}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

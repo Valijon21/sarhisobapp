@@ -1,5 +1,6 @@
 import json
 from django.core.cache import cache
+import structlog
 from rest_framework import permissions, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -7,6 +8,8 @@ from rest_framework.views import APIView
 from productivity_analytics.services import get_productivity_stats
 from ai_assistant.providers import get_ai_provider
 from common.local_time import user_localdate, user_timezone
+
+logger = structlog.get_logger(__name__)
 
 
 class ProductivityStatsView(APIView):
@@ -26,9 +29,10 @@ class ProductivityStatsView(APIView):
             stats = get_productivity_stats(request.user, range_type=range_type)
             cache.set(cache_key, stats, timeout=300)  # Cache for 5 minutes
             return Response(stats)
-        except Exception as e:
+        except Exception:
+            logger.exception("request_failed")
             return Response(
-                {"error": f"Statistika yuklashda xatolik yuz berdi: {e}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR
+                {"error": "Statistika yuklashda xatolik yuz berdi."}, status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
 
@@ -81,8 +85,9 @@ class AIProductivityInsightsView(APIView):
             cache.set(cache_key, raw_insights, timeout=3600)  # Cache for 1 hour
             return Response({"insights": raw_insights})
             
-        except Exception as e:
+        except Exception:
+            logger.exception("request_failed")
             return Response(
-                {"error": f"AI Diagnostika hisobotini yaratishda xatolik yuz berdi: {e}"}, 
+                {"error": "AI Diagnostika hisobotini yaratishda xatolik yuz berdi."}, 
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )

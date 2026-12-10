@@ -245,10 +245,10 @@ class GoogleWebSTTProvider(STTProviderBase):
             return "Ovozni aniqlab bo'lmadi."
         except sr.RequestError as e:
             logger.error(f"Google Web Speech request error: {e}")
-            return f"Tizim xatoligi (API): {e}"
+            return "Ovozni aniqlash xizmati vaqtincha ishlamayapti."
         except Exception as e:
             logger.error(f"Error in GoogleWebSTTProvider: {e}")
-            return f"Transkriptsiyada xatolik: {e}"
+            return "Ovozni aniqlab bo'lmadi."
 
 
 class MockTTSProvider(TTSProviderBase):
