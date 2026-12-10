@@ -59,44 +59,6 @@ class GeminiProvider(AIProviderBase):
         return res
 
 
-class DeepSeekProvider(AIProviderBase):
-    def __init__(self, api_key):
-        self.api_key = api_key
-        self.url = "https://api.deepseek.com/chat/completions"
-
-    def generate(self, prompt, system_instruction=None) -> str:
-        headers = {
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {self.api_key}"
-        }
-        
-        messages = []
-        if system_instruction:
-            messages.append({"role": "system", "content": system_instruction})
-        messages.append({"role": "user", "content": prompt})
-
-        payload = {
-            "model": "deepseek-chat",
-            "messages": messages,
-        }
-        
-        # Only request JSON format if "json" is mentioned in prompt/system to avoid 400 error
-        has_json_instruction = any(
-            "json" in m["content"].lower() for m in messages
-        )
-        if has_json_instruction:
-            payload["response_format"] = {"type": "json_object"}
-
-        try:
-            res = requests.post(self.url, headers=headers, json=payload, timeout=25)
-            res.raise_for_status()
-            res_json = res.json()
-            return res_json["choices"][0]["message"]["content"]
-        except Exception as e:
-            logger.error(f"DeepSeek API request failed: {e}")
-            raise e
-
-
 class MockAIProvider(AIProviderBase):
     def generate(self, prompt, system_instruction=None) -> str:
         # Prompt analysis to mock responses for tests and local setups
@@ -218,16 +180,5 @@ class MockAIProvider(AIProviderBase):
 
 
 def get_ai_provider() -> AIProviderBase:
-    choice = getattr(settings, "AI_PROVIDER", "")
-    deepseek_key = getattr(settings, "DEEPSEEK_API_KEY", None)
-    gemini_key = getattr(settings, "GEMINI_API_KEY", None)
-
-    if choice == "gemini" and gemini_key:
-        return GeminiProvider(gemini_key)
-    if choice in ("", "deepseek") and deepseek_key:
-        return DeepSeekProvider(deepseek_key)
-    if choice == "" and gemini_key:
-        return GeminiProvider(gemini_key)
-    if choice:
-        logger.warning("AI_PROVIDER=%s has no usable API key; using the mock provider", choice)
-    return MockAIProvider()
+    api_key = getattr(settings, "GEMINI_API_KEY", None)
+    return GeminiProvider(api_key) if api_key else MockAIProvider()

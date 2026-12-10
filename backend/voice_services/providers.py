@@ -317,12 +317,9 @@ def get_tts_provider() -> TTSProviderBase:
 def get_stt_provider() -> STTProviderBase:
     from django.conf import settings
 
-    choice = getattr(settings, "AI_PROVIDER", "")
-    openai_key = getattr(settings, "OPENAI_API_KEY", None)
-    # Gemini wins when chosen explicitly, or when it is the only cloud key.
-    if getattr(settings, "GEMINI_API_KEY", None) and (choice == "gemini" or (choice == "" and not openai_key)):
+    if getattr(settings, "GEMINI_API_KEY", None):
         return GeminiSTTProvider()
-    if openai_key:
+    if getattr(settings, "OPENAI_API_KEY", None):
         return OpenAIWhisperSTTProvider()
 
     if whisper is not None:

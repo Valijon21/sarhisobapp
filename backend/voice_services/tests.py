@@ -108,18 +108,13 @@ class GeminiSTTTests(TestCase):
 
     def test_provider_choice(self):
         cases = [
-            ({"AI_PROVIDER": "gemini", "GEMINI_API_KEY": "g", "OPENAI_API_KEY": "o"}, "GeminiSTTProvider"),
-            ({"AI_PROVIDER": "", "GEMINI_API_KEY": "g", "OPENAI_API_KEY": "o"}, "OpenAIWhisperSTTProvider"),
-            ({"AI_PROVIDER": "", "GEMINI_API_KEY": "g", "OPENAI_API_KEY": None}, "GeminiSTTProvider"),
-            ({"AI_PROVIDER": "deepseek", "GEMINI_API_KEY": "g", "OPENAI_API_KEY": None}, None),
+            ({"GEMINI_API_KEY": "g", "OPENAI_API_KEY": "o"}, "GeminiSTTProvider"),
+            ({"GEMINI_API_KEY": "g", "OPENAI_API_KEY": None}, "GeminiSTTProvider"),
+            ({"GEMINI_API_KEY": None, "OPENAI_API_KEY": "o"}, "OpenAIWhisperSTTProvider"),
         ]
         for conf, expected in cases:
             with override_settings(**conf):
-                name = type(providers.get_stt_provider()).__name__
-            if expected:
-                self.assertEqual(name, expected)
-            else:
-                self.assertNotEqual(name, "GeminiSTTProvider")
+                self.assertEqual(type(providers.get_stt_provider()).__name__, expected)
 
 
 class STTUploadValidationTests(APITestCase):

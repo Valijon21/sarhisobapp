@@ -217,24 +217,13 @@ class AIChatContextTests(APITestCase):
 
 
 class AIProviderChoiceTests(TestCase):
-    def pick(self, **conf):
+    def test_gemini_when_a_key_is_set_otherwise_mock(self):
         from ai_assistant.providers import get_ai_provider
 
-        base = {"AI_PROVIDER": "", "DEEPSEEK_API_KEY": None, "GEMINI_API_KEY": None}
-        with override_settings(**{**base, **conf}):
-            return type(get_ai_provider()).__name__
-
-    def test_auto_prefers_deepseek_then_gemini(self):
-        self.assertEqual(self.pick(DEEPSEEK_API_KEY="d", GEMINI_API_KEY="g"), "DeepSeekProvider")
-        self.assertEqual(self.pick(GEMINI_API_KEY="g"), "GeminiProvider")
-        self.assertEqual(self.pick(), "MockAIProvider")
-
-    def test_explicit_choice_wins_over_key_order(self):
-        self.assertEqual(self.pick(AI_PROVIDER="gemini", DEEPSEEK_API_KEY="d", GEMINI_API_KEY="g"), "GeminiProvider")
-        self.assertEqual(self.pick(AI_PROVIDER="deepseek", DEEPSEEK_API_KEY="d", GEMINI_API_KEY="g"), "DeepSeekProvider")
-
-    def test_explicit_choice_without_its_key_falls_back_to_mock(self):
-        self.assertEqual(self.pick(AI_PROVIDER="gemini", DEEPSEEK_API_KEY="d"), "MockAIProvider")
+        with override_settings(GEMINI_API_KEY="g"):
+            self.assertEqual(type(get_ai_provider()).__name__, "GeminiProvider")
+        with override_settings(GEMINI_API_KEY=None):
+            self.assertEqual(type(get_ai_provider()).__name__, "MockAIProvider")
 
 
 class GeminiProviderTests(TestCase):

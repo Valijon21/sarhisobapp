@@ -278,11 +278,8 @@ FRONTEND_LOGIN_URL = env("FRONTEND_LOGIN_URL", default="https://sarhisob.uz/logi
 # AI Assistant
 GEMINI_API_KEY = env("GEMINI_API_KEY", default=None)
 GEMINI_MODEL = env("GEMINI_MODEL", default="gemini-3.5-flash-lite")
-# "deepseek" or "gemini" forces that provider; empty picks DeepSeek, then Gemini, by which key is set.
-AI_PROVIDER = env("AI_PROVIDER", default="").lower()
 # Speech-to-text needs a stronger model than chat: flash-lite misheard Uzbek in our tests.
 GEMINI_STT_MODEL = env("GEMINI_STT_MODEL", default="gemini-3.6-flash")
-DEEPSEEK_API_KEY = env("DEEPSEEK_API_KEY", default=None)
 OPENAI_API_KEY = env("OPENAI_API_KEY", default=None)
 
 
@@ -294,7 +291,6 @@ if "test" in sys.argv:
     REST_FRAMEWORK["DEFAULT_THROTTLE_CLASSES"] = []
     TELEGRAM_BOT_TOKEN = None
     GEMINI_API_KEY = None
-    DEEPSEEK_API_KEY = None
     OPENAI_API_KEY = None
 
 
