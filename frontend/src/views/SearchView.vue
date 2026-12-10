@@ -267,11 +267,16 @@ export default {
       endDate: '',
       results: [],
       loading: false,
-      debounceTimer: null
+      debounceTimer: null,
+      searchController: null
     };
   },
   created() {
     this.performSearch();
+  },
+  beforeUnmount() {
+    clearTimeout(this.debounceTimer);
+    this.searchController?.abort();
   },
   methods: {
     debounceSearch() {
@@ -281,6 +286,10 @@ export default {
       }, 400);
     },
     async performSearch() {
+      clearTimeout(this.debounceTimer);
+      this.searchController?.abort();
+      const controller = new AbortController();
+      this.searchController = controller;
       this.loading = true;
       try {
         // no headers
@@ -294,12 +303,12 @@ export default {
         if (this.startDate) params.start_date = new Date(this.startDate).toISOString();
         if (this.endDate) params.end_date = new Date(this.endDate).toISOString();
 
-        const res = await axios.get('/api/v1/search/', { params });
-        this.results = res.data;
+        const res = await axios.get('/api/v1/search/', { params, signal: controller.signal });
+        if (!controller.signal.aborted) this.results = res.data;
       } catch (err) {
-        console.error('Unified Search error:', err);
+        if (!controller.signal.aborted) console.error('Unified Search error:', err);
       } finally {
-        this.loading = false;
+        if (!controller.signal.aborted) this.loading = false;
       }
     },
     toggleAdvanced() {

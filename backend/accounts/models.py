@@ -21,6 +21,7 @@ class UserProfile(UUIDModel):
     telegram_chat_id = models.CharField(max_length=100, blank=True, null=True)
     otp_code = models.CharField(max_length=6, blank=True, null=True)
     otp_expiry = models.DateTimeField(blank=True, null=True)
+    otp_attempts = models.PositiveSmallIntegerField(default=0)
     email_notifications = models.BooleanField(default=True)
     telegram_notifications = models.BooleanField(default=True)
     in_app_notifications = models.BooleanField(default=True)

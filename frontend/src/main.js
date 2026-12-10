@@ -1,5 +1,6 @@
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
+import axios from 'axios'
 import router from './router'
 import App from './App.vue'
 import './style.css'
@@ -13,21 +14,11 @@ const reportErrorToBackend = async (level, err, extraInfo = '') => {
             level: level,
             message: err?.message || String(err),
             stack: err?.stack || '',
-            url: window.location.href,
+            url: `${window.location.origin}${window.location.pathname}`,
             info: extraInfo
         }
 
-        const authToken = localStorage.getItem('access_token')
-        const headers = { 'Content-Type': 'application/json' }
-        if (authToken) {
-            headers['Authorization'] = `Bearer ${authToken}`
-        }
-
-        await fetch('/api/auth/logs/', {
-            method: 'POST',
-            headers,
-            body: JSON.stringify(errorPayload)
-        })
+        await axios.post('/api/auth/logs/', errorPayload)
     } catch (loggingError) {
         console.warn('Diagnostics logging transmission failed:', loggingError)
     }

@@ -47,6 +47,7 @@
         <button 
           class="bell-btn"
           aria-label="Xabarnomalar"
+          :aria-expanded="dropdownOpen"
           @click="toggleDropdown"
         >
           <Bell class="bell-icon" />
@@ -90,7 +91,10 @@
 import { Bell, Wand2 } from 'lucide-vue-next'
 import NotificationPanel from './NotificationPanel.vue'
 import axios from 'axios'
+import { markRaw } from 'vue'
 import { useToast } from '../composables/useToast'
+
+const UNREAD_POLL_INTERVAL = 120000
 
 export default {
   name: 'AppHeader',
@@ -114,17 +118,49 @@ export default {
     return {
       dropdownOpen: false,
       unreadCount: 0,
+      unreadTimer: null,
+      unreadRequest: null,
       aiPrompt: '',
       parsingAI: false
     }
   },
+  watch: {
+    dropdownOpen(open) {
+      if (open) {
+        this.unreadRequest?.abort()
+      } else {
+        this.refreshUnreadCount()
+      }
+    }
+  },
   mounted() {
     document.addEventListener('click', this.handleClickOutside)
+    document.addEventListener('visibilitychange', this.refreshUnreadCount)
+    this.refreshUnreadCount()
+    this.unreadTimer = setInterval(this.refreshUnreadCount, UNREAD_POLL_INTERVAL)
   },
   beforeUnmount() {
     document.removeEventListener('click', this.handleClickOutside)
+    document.removeEventListener('visibilitychange', this.refreshUnreadCount)
+    clearInterval(this.unreadTimer)
+    this.unreadRequest?.abort()
   },
   methods: {
+    async refreshUnreadCount() {
+      if (this.dropdownOpen || document.hidden || (this.unreadRequest && !this.unreadRequest.signal.aborted)) return
+
+      const request = markRaw(new AbortController())
+      this.unreadRequest = request
+      try {
+        const { data } = await axios.get('/api/v1/notifications/unread-count/', { signal: request.signal })
+        if (!request.signal.aborted && !this.dropdownOpen) this.unreadCount = data.unread_count
+      } catch (err) {
+        if (!request.signal.aborted) console.error('Xabarnomalar sonini yuklashda xatolik:', err)
+      } finally {
+        if (this.unreadRequest === request) this.unreadRequest = null
+      }
+    },
+
     async parseAIPrompt() {
       if (!this.aiPrompt.trim() || this.parsingAI) return
       this.parsingAI = true

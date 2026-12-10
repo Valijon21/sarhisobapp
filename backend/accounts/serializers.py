@@ -1,9 +1,12 @@
 from django.contrib.auth import get_user_model
+from django.core import signing
+from django.db.models import Q
 from rest_framework import serializers
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from accounts.models import UserProfile, UserSession
+from common.telegram import LOGIN_LINK_SALT
 
 User = get_user_model()
 
@@ -11,26 +14,44 @@ User = get_user_model()
 class RegisterSerializer(serializers.Serializer):
     first_name = serializers.CharField(max_length=150, required=True)
     last_name = serializers.CharField(max_length=150, required=True)
-    telegram_handle = serializers.CharField(max_length=150, required=True)
+    telegram_handle = serializers.RegexField(r"\A@?[a-zA-Z0-9_]+\Z", max_length=150)
 
     def validate_telegram_handle(self, value):
+        value = value.lower().lstrip("@")
         if (
-            User.objects.filter(username=value.lower()).exists()
-            or UserProfile.objects.filter(telegram_handle__iexact=value).exists()
+            User.objects.filter(username__iexact=value).exists()
+            or UserProfile.objects.filter(Q(telegram_handle__iexact=value) | Q(telegram_handle__iexact=f"@{value}")).exists()
         ):
             raise serializers.ValidationError("This Telegram handle is already registered.")
         return value
 
 
 class VerifyOTPSerializer(serializers.Serializer):
-    telegram_handle = serializers.CharField(max_length=150, required=True, allow_blank=False)
-    otp_code = serializers.CharField(max_length=6, required=True)
+    telegram_handle = serializers.RegexField(r"\A@?[a-zA-Z0-9_]+\Z", max_length=150, required=False)
+    login_ticket = serializers.CharField(max_length=512, required=False)
+    otp_code = serializers.RegexField(r"\A[0-9]{6}\Z")
+
+    def validate_telegram_handle(self, value):
+        return value.lower().lstrip("@")
+
+    def validate(self, attrs):
+        ticket = attrs.get("login_ticket")
+        if ticket:
+            try:
+                handle = signing.loads(ticket, salt=LOGIN_LINK_SALT, max_age=300)
+            except signing.BadSignature as exc:
+                raise serializers.ValidationError({"error": "Login havolasi yaroqsiz yoki muddati tugagan."}) from exc
+            attrs["telegram_handle"] = self.validate_telegram_handle(handle)
+        elif "telegram_handle" not in attrs:
+            raise serializers.ValidationError({"error": "Botdagi Login tugmasi orqali kiring."})
+        return attrs
 
 
 class LoginSerializer(serializers.Serializer):
-    telegram_handle = serializers.CharField(max_length=150, required=True)
+    telegram_handle = serializers.RegexField(r"\A@?[a-zA-Z0-9_]+\Z", max_length=150)
 
     def validate_telegram_handle(self, value):
+        value = value.lower().lstrip("@")
         if (
             not User.objects.filter(username=value.lower()).exists()
             and not UserProfile.objects.filter(telegram_handle__iexact=value).exists()

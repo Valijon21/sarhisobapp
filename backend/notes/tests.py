@@ -1,9 +1,14 @@
+from tempfile import TemporaryDirectory
+
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.urls import reverse
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APITestCase
 
 from notes.models import MediaAsset, Note
+from reminders.models import Reminder, ReminderShare
 
 User = get_user_model()
 
@@ -120,3 +125,36 @@ class NotesAPITests(APITestCase):
             f"/api/v1/notes/{self.note_user2.id}/upload-audio/", {"file": uploaded_file}, format="multipart"
         )
         self.assertEqual(res_upload.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_private_audio_is_available_to_owner_and_shared_reminder_recipient(self):
+        with TemporaryDirectory() as media_root, self.settings(MEDIA_ROOT=media_root):
+            asset = MediaAsset.objects.create(
+                user=self.user1,
+                file=SimpleUploadedFile("voice.wav", b"audio", content_type="audio/wav"),
+            )
+            url = asset.file.url
+            self.assertEqual(self.client.get(url).status_code, status.HTTP_401_UNAUTHORIZED)
+
+            self.client.force_authenticate(user=self.user1)
+            owner = self.client.get(url, HTTP_ACCEPT="audio/wav")
+            self.assertEqual(owner.status_code, status.HTTP_200_OK)
+            self.assertEqual(b"".join(owner.streaming_content), b"audio")
+            owner.close()
+
+            self.client.force_authenticate(user=self.user2)
+            self.assertEqual(self.client.get(url).status_code, status.HTTP_404_NOT_FOUND)
+            reminder = Reminder.objects.create(user=self.user1, title="Shared", audio_file=asset, remind_at=timezone.now())
+            ReminderShare.objects.create(reminder=reminder, shared_by=self.user1, shared_with=self.user2)
+            shared = self.client.get(url)
+            self.assertEqual(shared.status_code, status.HTTP_200_OK)
+            shared.close()
+
+    def test_media_upload_requires_owned_note(self):
+        self.client.force_authenticate(user=self.user1)
+        result = self.client.post(
+            reverse("media-asset-list"),
+            {"note_id": str(self.note_user2.pk), "file": SimpleUploadedFile("voice.wav", b"audio", "audio/wav")},
+            format="multipart",
+        )
+        self.assertEqual(result.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(MediaAsset.objects.exists())

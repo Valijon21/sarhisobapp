@@ -1,6 +1,7 @@
 import datetime
 
-from django.utils import timezone
+from common.local_time import user_localdate
+from common.pagination import OptionalPageNumberPagination
 
 from rest_framework import permissions, status, viewsets
 from rest_framework.decorators import action
@@ -14,10 +15,11 @@ from habits.services import record_habit_completion, remove_habit_completion
 class HabitViewSet(viewsets.ModelViewSet):
     serializer_class = HabitSerializer
     permission_classes = (permissions.IsAuthenticated,)
-    pagination_class = None
+    pagination_class = OptionalPageNumberPagination
 
     def get_queryset(self):
-        return Habit.objects.filter(user=self.request.user)
+        habits = Habit.objects.filter(user=self.request.user)
+        return habits.prefetch_related("completions") if self.action == "list" else habits
 
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)
@@ -35,7 +37,7 @@ class HabitViewSet(viewsets.ModelViewSet):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
         else:
-            completed_date = timezone.localdate()
+            completed_date = user_localdate(request.user)
 
         record_habit_completion(habit, completed_date)
         serializer = self.get_serializer(habit)
@@ -54,7 +56,7 @@ class HabitViewSet(viewsets.ModelViewSet):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
         else:
-            completed_date = timezone.localdate()
+            completed_date = user_localdate(request.user)
 
         remove_habit_completion(habit, completed_date)
         serializer = self.get_serializer(habit)
@@ -65,7 +67,7 @@ class HabitViewSet(viewsets.ModelViewSet):
         from django.db.models import Count
         from habits.models import HabitCompletion
 
-        today = timezone.localdate()
+        today = user_localdate(request.user)
         start_date = today - datetime.timedelta(days=365)
 
         completions = (

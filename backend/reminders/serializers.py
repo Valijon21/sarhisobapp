@@ -1,5 +1,6 @@
 from datetime import timedelta
 
+from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
 
@@ -57,7 +58,7 @@ class ReminderSerializer(serializers.ModelSerializer):
     audio_file = serializers.PrimaryKeyRelatedField(
         queryset=MediaAsset.objects.all(), required=False, allow_null=True
     )
-    audio_file_detail = MediaAssetSerializer(source="audio_file", read_only=True)
+    audio_file_detail = serializers.SerializerMethodField()
 
     class Meta:
         model = Reminder
@@ -117,6 +118,17 @@ class ReminderSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError("Vazifa topilmadi yoki sizda ruxsat yo'q.")
         return value
 
+    def validate_audio_file(self, value):
+        if value is not None and value.user_id != self.context["request"].user.id:
+            raise serializers.ValidationError("Audio fayl topilmadi yoki sizda ruxsat yo'q.")
+        return value
+
+    def get_audio_file_detail(self, reminder):
+        if reminder.audio_file and reminder.audio_file.user_id == reminder.user_id:
+            return MediaAssetSerializer(reminder.audio_file, context=self.context).data
+        return None
+
+    @transaction.atomic
     def create(self, validated_data):
         user = self.context["request"].user
         recurrence_rule_data = validated_data.pop("recurrence_rule", None)
@@ -139,8 +151,10 @@ class ReminderSerializer(serializers.ModelSerializer):
         reminder = Reminder.objects.create(**validated_data)
         return reminder
 
+    @transaction.atomic
     def update(self, instance, validated_data):
         user = self.context["request"].user
+        remove_recurrence = "recurrence_rule" in validated_data and validated_data["recurrence_rule"] is None
         recurrence_rule_data = validated_data.pop("recurrence_rule", None)
 
         if recurrence_rule_data is not None:
@@ -155,12 +169,9 @@ class ReminderSerializer(serializers.ModelSerializer):
                 instance.recurrence_rule = rule
 
             instance.recurrence_type = instance.recurrence_rule.recurrence_type
-        elif "recurrence_rule" in validated_data and validated_data["recurrence_rule"] is None:
-            # If explicit null passed, delete the rule
-            if instance.recurrence_rule:
-                instance.recurrence_rule.delete()
+        elif remove_recurrence:
             instance.recurrence_rule = None
-            instance.recurrence_type = RecurrenceType.ONE_TIME
+            validated_data["recurrence_type"] = RecurrenceType.ONE_TIME
 
         # Update remaining fields
         for attr, val in validated_data.items():

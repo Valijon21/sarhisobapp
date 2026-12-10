@@ -1,12 +1,27 @@
 import uuid
 
 from django.http import HttpResponse
-from django.test import RequestFactory, TestCase
+from django.test import RequestFactory, TestCase, override_settings
 from rest_framework import exceptions, status
 from rest_framework.request import Request
 
 from common.exceptions import global_exception_handler
 from common.middleware import RequestIDMiddleware
+from common.telegram import get_bot_login_response, get_otp_reply_markup
+
+
+class TelegramLoginMarkupTests(TestCase):
+    @override_settings(FRONTEND_LOGIN_URL="http://127.0.0.1:3000/login")
+    def test_local_login_does_not_create_a_telegram_url_button(self):
+        self.assertEqual(get_otp_reply_markup(include_renew=False), {"inline_keyboard": []})
+        self.assertEqual(get_otp_reply_markup()["inline_keyboard"][0][0]["callback_data"], "renew_otp")
+
+    @override_settings(FRONTEND_LOGIN_URL="http://127.0.0.1:3000/login")
+    def test_local_bot_reply_contains_copyable_signed_login_url(self):
+        text, markup = get_bot_login_response("123456", "local_user")
+        self.assertIn("<code>123456</code>", text)
+        self.assertIn("<code>http://127.0.0.1:3000/login?login=", text)
+        self.assertNotIn("url", markup["inline_keyboard"][0][0])
 
 
 class RequestIDMiddlewareTests(TestCase):

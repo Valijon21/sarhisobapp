@@ -1,8 +1,10 @@
+from django.core.exceptions import ValidationError
 from django.db import models
 from rest_framework import permissions, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
+from common.pagination import OptionalPageNumberPagination
 from notes.models import MediaAsset, Note
 from notes.serializers import MediaAssetSerializer, NoteSerializer
 
@@ -10,10 +12,12 @@ from notes.serializers import MediaAssetSerializer, NoteSerializer
 class NoteViewSet(viewsets.ModelViewSet):
     serializer_class = NoteSerializer
     permission_classes = (permissions.IsAuthenticated,)
-    pagination_class = None
+    pagination_class = OptionalPageNumberPagination
 
     def get_queryset(self):
-        queryset = Note.objects.filter(user=self.request.user)
+        queryset = Note.objects.filter(user=self.request.user).prefetch_related(
+            models.Prefetch("media_assets", queryset=MediaAsset.objects.filter(user=self.request.user))
+        )
         search = self.request.query_params.get("search")
         if search:
             queryset = queryset.filter(models.Q(title__icontains=search) | models.Q(content__icontains=search))
@@ -72,12 +76,20 @@ class NoteViewSet(viewsets.ModelViewSet):
 class MediaAssetViewSet(viewsets.ModelViewSet):
     serializer_class = MediaAssetSerializer
     permission_classes = (permissions.IsAuthenticated,)
-    pagination_class = None
+    pagination_class = OptionalPageNumberPagination
 
     def get_queryset(self):
         return MediaAsset.objects.filter(user=self.request.user)
 
     def create(self, request, *args, **kwargs):
+        note = None
+        note_id = request.data.get("note_id")
+        if note_id:
+            try:
+                note = Note.objects.get(pk=note_id, user=request.user)
+            except (Note.DoesNotExist, ValidationError):
+                return Response({"note_id": "Qayd topilmadi."}, status=status.HTTP_400_BAD_REQUEST)
+
         file_obj = request.FILES.get("file")
         if not file_obj:
             return Response(
@@ -111,7 +123,7 @@ class MediaAssetViewSet(viewsets.ModelViewSet):
 
         media_asset = MediaAsset.objects.create(
             user=request.user,
-            note_id=request.data.get("note_id"),
+            note=note,
             file=file_obj,
             file_type=file_obj.content_type or "audio/wav",
             duration=duration,

@@ -3,6 +3,7 @@ from rest_framework import permissions, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from common.pagination import OptionalPageNumberPagination
 from search.services import global_search
 
 
@@ -33,8 +34,10 @@ class GlobalSearchView(APIView):
 
         try:
             results = global_search(request.user, query, item_type=item_type, filters=filters)
-            return Response(results)
         except Exception as e:
             return Response(
                 {"error": f"Qidiruvda xatolik yuz berdi: {e}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
+        paginator = OptionalPageNumberPagination()
+        page = paginator.paginate_queryset(results, request)
+        return paginator.get_paginated_response(page) if page is not None else Response(results)

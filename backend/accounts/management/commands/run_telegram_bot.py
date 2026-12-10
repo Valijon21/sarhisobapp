@@ -1,20 +1,20 @@
 import asyncio
-import random
+import secrets
 
 import structlog
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.client.default import DefaultBotProperties
 from aiogram.client.session.aiohttp import AiohttpSession
-from aiogram.enums import ParseMode
-from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
+from aiogram.enums import ChatType, ParseMode
+from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
 from accounts.models import TelegramChat, UserProfile
-from common.telegram import format_otp_message
+from common.telegram import get_bot_login_response
 
 logger = structlog.get_logger("telegram_bot")
 User = get_user_model()
@@ -33,6 +33,10 @@ def get_or_register_user(from_user, chat_id):
     username_clean = username.lower().strip().lstrip("@")
 
     logger.info("Resolving user mapping from Telegram", telegram_chat_id=chat_id, username=username_clean)
+
+    linked_profile = UserProfile.objects.filter(telegram_chat_id=str(chat_id)).first()
+    if linked_profile:
+        return linked_profile
 
     # 1. Update/create TelegramChat mapping link
     TelegramChat.objects.update_or_create(username=username_clean, defaults={"chat_id": str(chat_id)})
@@ -67,10 +71,11 @@ def get_or_register_user(from_user, chat_id):
         profile, _ = UserProfile.objects.get_or_create(
             user=user, defaults={"telegram_handle": username_clean, "telegram_chat_id": str(chat_id)}
         )
-        # Sync chat_id if empty or changed
-        if profile.telegram_chat_id != str(chat_id):
+        if profile.telegram_chat_id and profile.telegram_chat_id != str(chat_id):
+            return None
+        if not profile.telegram_chat_id:
             profile.telegram_chat_id = str(chat_id)
-            profile.save()
+            profile.save(update_fields=["telegram_chat_id"])
             logger.info("Synchronized Telegram chat ID for existing user", username=username_clean, new_chat_id=chat_id)
         else:
             logger.debug("Existing user verified", username=username_clean, user_id=user.id)
@@ -78,21 +83,18 @@ def get_or_register_user(from_user, chat_id):
     return profile
 
 
-@sync_to_async
-def generate_and_save_otp(profile):
-    """
-    Generates a unique 6-digit OTP code and saves it to the user profile.
-    """
-    while True:
-        otp_code = f"{random.randint(100000, 999999)}"
-        if not UserProfile.objects.filter(otp_code=otp_code, otp_expiry__gt=timezone.now()).exists():
-            break
+def save_otp(profile):
+    otp_code = f"{secrets.randbelow(900000) + 100000}"
     otp_expiry = timezone.now() + timezone.timedelta(minutes=5)
     profile.otp_code = otp_code
     profile.otp_expiry = otp_expiry
-    profile.save()
+    profile.otp_attempts = 0
+    profile.save(update_fields=["otp_code", "otp_expiry", "otp_attempts"])
     logger.info("Generated and saved new login OTP", username=profile.telegram_handle, otp_expiry=str(otp_expiry))
     return otp_code
+
+
+generate_and_save_otp = sync_to_async(save_otp)
 
 
 @sync_to_async
@@ -105,19 +107,10 @@ def renew_otp_by_chat_id(chat_id):
     if not profile:
         logger.warning("Failed to renew OTP: No user profile linked to Telegram chat ID", telegram_chat_id=chat_id)
         return None
-    while True:
-        otp_code = f"{random.randint(100000, 999999)}"
-        if not UserProfile.objects.filter(otp_code=otp_code, otp_expiry__gt=timezone.now()).exists():
-            break
-    otp_expiry = timezone.now() + timezone.timedelta(minutes=5)
-    profile.otp_code = otp_code
-    profile.otp_expiry = otp_expiry
-    profile.save()
-    logger.info("Renewed and saved login OTP", username=profile.telegram_handle, otp_expiry=str(otp_expiry))
-    return otp_code
+    return save_otp(profile), profile.telegram_handle
 
 
-@router.message()
+@router.message(F.chat.type == ChatType.PRIVATE)
 async def handle_message(message: Message):
     """
     Handles all incoming text messages. Dispatches OTP code and shows inline actions.
@@ -129,25 +122,18 @@ async def handle_message(message: Message):
         "Incoming text message received in Telegram Bot",
         sender_id=from_user.id,
         username=from_user.username,
-        text=message.text,
     )
 
     try:
         # Process ORM tasks in threads
         profile = await get_or_register_user(from_user, chat_id)
+        if profile is None:
+            await message.answer("Bu foydalanuvchi nomi boshqa Sarhisob akkauntiga bog‘langan.")
+            return
         otp_code = await generate_and_save_otp(profile)
 
-        login_url = getattr(settings, "FRONTEND_LOGIN_URL", "https://sarhisob.uz/login")
-        markup = InlineKeyboardMarkup(
-            inline_keyboard=[
-                [
-                    InlineKeyboardButton(text="Login ↗", url=login_url),
-                    InlineKeyboardButton(text="🔄 Yangilash / Renew", callback_data="renew_otp"),
-                ]
-            ]
-        )
-
-        text = format_otp_message(otp_code)
+        text, reply_markup = get_bot_login_response(otp_code, profile.telegram_handle)
+        markup = InlineKeyboardMarkup.model_validate(reply_markup)
         await message.answer(text=text, reply_markup=markup)
         logger.info(
             "Successfully dispatched OTP response is sent to user",
@@ -158,7 +144,7 @@ async def handle_message(message: Message):
         logger.exception("Failed to process message in Telegram Bot", sender_id=chat_id)
 
 
-@router.callback_query(F.data == "renew_otp")
+@router.callback_query(F.data == "renew_otp", F.message.chat.type == ChatType.PRIVATE)
 async def handle_renew_otp(callback: CallbackQuery):
     """
     Handles the "Yangilash / Renew" button tap. Regenerates details & edits active message.
@@ -172,19 +158,12 @@ async def handle_renew_otp(callback: CallbackQuery):
     )
 
     try:
-        otp_code = await renew_otp_by_chat_id(chat_id)
+        result = await renew_otp_by_chat_id(chat_id)
 
-        if otp_code:
-            login_url = getattr(settings, "FRONTEND_LOGIN_URL", "https://sarhisob.uz/login")
-            markup = InlineKeyboardMarkup(
-                inline_keyboard=[
-                    [
-                        InlineKeyboardButton(text="Login ↗", url=login_url),
-                        InlineKeyboardButton(text="🔄 Yangilash / Renew", callback_data="renew_otp"),
-                    ]
-                ]
-            )
-            text = format_otp_message(otp_code)
+        if result:
+            otp_code, telegram_handle = result
+            text, reply_markup = get_bot_login_response(otp_code, telegram_handle)
+            markup = InlineKeyboardMarkup.model_validate(reply_markup)
 
             await callback.message.edit_text(text=text, reply_markup=markup)
             await callback.answer(text="Kod muvaffaqiyatli yangilandi! / Code successfully renewed!")
@@ -202,14 +181,13 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         bot_token = getattr(settings, "TELEGRAM_BOT_TOKEN", None)
         if not bot_token:
-            logger.error("TELEGRAM_BOT_TOKEN is not configured in Django environment.")
-            return
+            raise CommandError("TELEGRAM_BOT_TOKEN is not configured.")
 
         proxy_url = getattr(settings, "TELEGRAM_PROXY", None)
         session = None
         if proxy_url:
             session = AiohttpSession(proxy=proxy_url)
-            logger.info("Initializing Telegram bot session with proxy", proxy_url=proxy_url)
+            logger.info("Initializing Telegram bot session with proxy")
 
         logger.info("Starting up aiogram Bot dispatcher core engine...")
         bot = Bot(token=bot_token, session=session, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
@@ -217,10 +195,21 @@ class Command(BaseCommand):
         dp = Dispatcher()
         dp.include_router(router)
 
-        logger.info("Subscribing to active updates. Telegram polling agent loop started.")
+        async def start():
+            async with bot:
+                info = await bot.get_webhook_info()
+                if info.url:
+                    raise CommandError("This bot has a webhook. Use a separate bot for local polling.")
+                identity = await bot.get_me()
+                logger.info("telegram_polling_started", bot_username=identity.username)
+                await dp.start_polling(bot, close_bot_session=False)
+
         try:
-            asyncio.run(dp.start_polling(bot))
+            asyncio.run(start())
         except (KeyboardInterrupt, SystemExit):
             logger.info("Telegram updates polling loop intercepted and terminated manually.")
-        except Exception:
-            logger.exception("Fatal exception in Telegram bot dispatcher thread loop")
+        except CommandError:
+            raise
+        except Exception as exc:
+            logger.error("telegram_polling_failed", error_type=type(exc).__name__)
+            raise CommandError(f"Telegram polling failed ({type(exc).__name__}).") from None

@@ -1,18 +1,24 @@
 from datetime import timedelta
 from unittest.mock import patch
 
+import requests
+from django.conf import settings
+from django.core import mail
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.db import transaction
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
+from kombu.exceptions import OperationalError
 from rest_framework import status
 from rest_framework.test import APITestCase
 
-from accounts.models import UserProfile
-from notifications.models import Notification, NotificationChannel, NotificationDelivery, NotificationStatus
+from accounts.models import UserProfile, UserSession
+from notifications.models import BrowserPushSubscription, Notification, NotificationChannel, NotificationDelivery, NotificationStatus
 from notifications.services import create_notification_for_reminder
-from notifications.tasks import dispatch_delivery_job, process_pending_deliveries
+from notifications.tasks import dispatch_delivery_job, enqueue_delivery, process_pending_deliveries
 from reminders.models import Reminder
+from reminders.tasks import process_due_reminders
 
 User = get_user_model()
 
@@ -58,6 +64,14 @@ class NotificationAPITests(APITestCase):
         # Should only return current user's notifications, ordered by -created_at
         self.assertEqual(response.data[0]["title"], "Notification 2")
 
+    def test_requested_page_preserves_notification_filters(self):
+        self.client.force_authenticate(user=self.user)
+        page = self.client.get(reverse("notification_list"), {"page": 1, "is_read": "false"})
+        self.assertEqual(page.status_code, status.HTTP_200_OK)
+        self.assertEqual(page.data["count"], 1)
+        self.assertEqual(page.data["results"][0]["id"], str(self.n1.pk))
+        self.assertIsNone(page.data["next"])
+
     def test_list_notifications_filter_is_read(self):
         self.client.force_authenticate(user=self.user)
         url = reverse("notification_list")
@@ -71,6 +85,17 @@ class NotificationAPITests(APITestCase):
         response_read = self.client.get(url + "?is_read=true")
         self.assertEqual(len(response_read.data), 1)
         self.assertEqual(response_read.data[0]["id"], str(self.n2.id))
+
+    def test_unread_badge_counts_only_unread_visible_notifications_of_current_user(self):
+        url = reverse("notification_unread_count")
+        self.assertEqual(self.client.get(url).status_code, status.HTTP_401_UNAUTHORIZED)
+
+        Notification.objects.create(user=self.user, title="Hidden", message="Telegram only", show_in_app=False)
+        self.client.force_authenticate(user=self.user)
+        response = self.client.get(url)
+        self.assertEqual(response.data, {"unread_count": 1})
+        self.client.post(reverse("notification_mark_read", kwargs={"pk": self.n1.pk}))
+        self.assertEqual(self.client.get(url).data, {"unread_count": 0})
 
     def test_mark_read_success(self):
         self.client.force_authenticate(user=self.user)
@@ -105,6 +130,15 @@ class NotificationAPITests(APITestCase):
         self.n_other.refresh_from_db()
         self.assertFalse(self.n_other.is_read)
 
+    def test_hidden_notification_does_not_appear_in_feed(self):
+        self.n1.show_in_app = False
+        self.n1.save(update_fields=["show_in_app"])
+        self.client.force_authenticate(user=self.user)
+        response = self.client.get(reverse("notification_list"))
+        self.assertEqual([item["id"] for item in response.data], [str(self.n2.pk)])
+        read = self.client.post(reverse("notification_mark_read", args=[self.n1.pk]))
+        self.assertEqual(read.status_code, status.HTTP_404_NOT_FOUND)
+
 
 class NotificationServiceTests(TestCase):
     def setUp(self):
@@ -128,97 +162,212 @@ class NotificationServiceTests(TestCase):
             remind_at=timezone.now() + timedelta(hours=1),
         )
 
-    @patch("notifications.tasks.dispatch_delivery_job.delay")
-    def test_create_notification_respects_preferences(self, mock_dispatch):
-        notification = create_notification_for_reminder(self.reminder)
-        self.assertEqual(notification.title, "Test Service Reminder")
-        self.assertEqual(notification.message, "Service reminder description")
+    @patch("notifications.services.enqueue_delivery")
+    def test_create_notification_respects_preferences(self, enqueue):
+        with self.captureOnCommitCallbacks(execute=True):
+            notification = create_notification_for_reminder(self.reminder)
 
-        deliveries = notification.deliveries.all()
-        # In-app (instantly sent), Email (pending), Browser (pending). Telegram (skipped since disabled)
-        self.assertEqual(deliveries.count(), 3)
+        self.assertEqual(notification.title, self.reminder.title)
+        self.assertEqual(notification.message, self.reminder.description)
+        self.assertEqual(
+            dict(notification.deliveries.values_list("channel", "status")),
+            {
+                NotificationChannel.IN_APP: NotificationStatus.SENT,
+                NotificationChannel.EMAIL: NotificationStatus.FAILED,
+                NotificationChannel.BROWSER: NotificationStatus.FAILED,
+            },
+        )
+        enqueue.assert_not_called()
 
-        in_app_del = deliveries.get(channel=NotificationChannel.IN_APP)
-        self.assertEqual(in_app_del.status, NotificationStatus.SENT)
-
-        email_del = deliveries.get(channel=NotificationChannel.EMAIL)
-        self.assertEqual(email_del.status, NotificationStatus.PENDING)
-
-        browser_del = deliveries.get(channel=NotificationChannel.BROWSER)
-        self.assertEqual(browser_del.status, NotificationStatus.PENDING)
-
-        # Verify Celery delay triggered for email and browser
-        self.assertEqual(mock_dispatch.call_count, 2)
+    @override_settings(EMAIL_HOST="smtp.example.invalid", DEFAULT_FROM_EMAIL="notify@example.invalid")
+    def test_smtp_enabled_email_is_delivered_once(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            notification = create_notification_for_reminder(self.reminder)
+        delivery = notification.deliveries.get(channel=NotificationChannel.EMAIL)
+        self.assertEqual(delivery.status, NotificationStatus.SENT)
+        dispatch_delivery_job(str(delivery.pk))
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, [self.user.email])
 
 
-class NotificationCeleryTasksTests(TestCase):
+    @patch("notifications.services.enqueue_delivery")
+    def test_job_is_only_queued_after_transaction_commit(self, enqueue):
+        self.profile.telegram_notifications = True
+        self.profile.save(update_fields=["telegram_notifications"])
+
+        with self.captureOnCommitCallbacks(execute=True), transaction.atomic():
+            notification = create_notification_for_reminder(self.reminder)
+            enqueue.assert_not_called()
+        telegram = notification.deliveries.get(channel=NotificationChannel.TELEGRAM)
+        enqueue.assert_called_once_with(str(telegram.pk))
+
+        enqueue.reset_mock()
+        with self.captureOnCommitCallbacks(execute=True), transaction.atomic():
+            rolled_back = create_notification_for_reminder(self.reminder)
+            transaction.set_rollback(True)
+        enqueue.assert_not_called()
+        self.assertFalse(Notification.objects.filter(pk=rolled_back.pk).exists())
+
+
+@override_settings(WEB_PUSH_PUBLIC_KEY="public", WEB_PUSH_PRIVATE_KEY="private", WEB_PUSH_SUBJECT="mailto:test@example.invalid")
+class BrowserPushTests(APITestCase):
+    def test_enrollment_accepts_supported_provider_for_authenticated_session(self):
+        user = User.objects.create_user(username="push", email="push@example.invalid")
+        session = UserSession.objects.create(user=user, refresh_token_id="push-test")
+        self.client.force_authenticate(user=user, token={"session_id": str(session.pk)})
+        url = reverse("notification_browser_push")
+        data = {"endpoint": "https://fcm.googleapis.com/fcm/send/test", "keys": {"p256dh": "A" * 87, "auth": "A" * 22}}
+        response = self.client.post(url, data, format="json")
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertEqual(BrowserPushSubscription.objects.get().session, session)
+        data["endpoint"] = "https://example.invalid/push"
+        self.assertEqual(self.client.post(url, data, format="json").status_code, status.HTTP_400_BAD_REQUEST)
+
+    @patch("pywebpush.webpush")
+    def test_delivers_only_to_active_sessions(self, push):
+        user = User.objects.create_user(username="push-worker", email="worker@example.invalid")
+        UserProfile.objects.create(user=user, browser_notifications=True)
+        active = UserSession.objects.create(user=user, refresh_token_id="active")
+        inactive = UserSession.objects.create(user=user, refresh_token_id="inactive", is_active=False)
+        for session in (active, inactive):
+            BrowserPushSubscription.objects.create(
+                session=session, p256dh="A" * 87, auth="A" * 22,
+                endpoint=f"https://fcm.googleapis.com/fcm/send/{session.pk}",
+            )
+        notification = Notification.objects.create(user=user, title="Push", message="Reminder")
+        delivery = NotificationDelivery.objects.create(notification=notification, channel=NotificationChannel.BROWSER)
+        push.return_value.status_code = 201
+        dispatch_delivery_job(str(delivery.pk))
+        delivery.refresh_from_db()
+        self.assertEqual(delivery.status, NotificationStatus.SENT)
+        push.assert_called_once()
+        self.assertTrue(push.call_args.kwargs["subscription_info"]["endpoint"].endswith(str(active.pk)))
+
+
+@override_settings(TELEGRAM_BOT_TOKEN="test-token", TELEGRAM_PROXY=None)
+class TelegramDeliveryTests(APITestCase):
     def setUp(self):
-        self.user = User.objects.create_user(
-            username="celeryuser",
-            email="celeryuser@example.com",
-            password="testpassword123",  # nosec
-        )
-        self.profile = UserProfile.objects.create(user=self.user, timezone="UTC")
-        self.notification = Notification.objects.create(
-            user=self.user, title="Celery Task Notif", message="Celery task description"
-        )
+        self.user = User.objects.create_user(username="telegram-reminders", email="telegram-reminders@example.com")
+        self.profile = UserProfile.objects.create(user=self.user, telegram_chat_id="987654321")
+        self.notification = Notification.objects.create(user=self.user, title="Meeting", message="Join the meeting")
         self.delivery = NotificationDelivery.objects.create(
-            notification=self.notification, channel=NotificationChannel.EMAIL, status=NotificationStatus.PENDING
+            notification=self.notification, channel=NotificationChannel.TELEGRAM
         )
 
-    def test_dispatch_delivery_success(self):
-        dispatch_delivery_job(str(self.delivery.id))
+    def test_beat_schedules_reminder_processing_and_delivery_recovery(self):
+        tasks = {entry["task"] for entry in settings.CELERY_BEAT_SCHEDULE.values()}
+        self.assertIn(process_due_reminders.name, tasks)
+        self.assertIn(process_pending_deliveries.name, tasks)
+
+    @patch("common.telegram.requests.post")
+    def test_created_reminder_flows_through_scheduler_to_telegram(self, post):
+        post.return_value.status_code = 200
+        post.return_value.json.return_value = {"ok": True, "result": {"message_id": 42}}
+        self.client.force_authenticate(user=self.user)
+        due_at = timezone.now() + timedelta(minutes=5)
+        response = self.client.post(
+            "/api/v1/reminders/",
+            {"title": "Uchrashuv", "description": "Jamoa bilan uchrashuv", "remind_at": due_at.isoformat()},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+
+        with patch("reminders.tasks.timezone.now", return_value=due_at), self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(process_due_reminders()["processed_count"], 1)
+            self.assertEqual(process_due_reminders()["processed_count"], 0)
+
+        sent = NotificationDelivery.objects.get(notification__title="Uchrashuv", channel=NotificationChannel.TELEGRAM)
+        self.assertEqual(sent.status, NotificationStatus.SENT)
+        self.assertEqual(sent.provider_message_id, 42)
+        post.assert_called_once()
+        self.assertEqual(
+            post.call_args.kwargs["json"],
+            {"chat_id": "987654321", "text": "🔔 Eslatma: Uchrashuv\n\nJamoa bilan uchrashuv"},
+        )
+
+    @patch("common.telegram.requests.post")
+    def test_a_second_worker_does_not_send_while_claimed_or_after_success(self, post):
+        def send(*_args, **_kwargs):
+            dispatch_delivery_job(str(self.delivery.pk))
+            return post.return_value
+
+        post.return_value.status_code = 200
+        post.return_value.json.return_value = {"ok": True, "result": {"message_id": 43}}
+        post.side_effect = send
+
+        dispatch_delivery_job(str(self.delivery.pk))
+        dispatch_delivery_job(str(self.delivery.pk))
+        post.assert_called_once()
         self.delivery.refresh_from_db()
         self.assertEqual(self.delivery.status, NotificationStatus.SENT)
         self.assertEqual(self.delivery.attempts, 1)
-        self.assertIsNotNone(self.delivery.last_attempt)
 
-    @patch("celery.app.task.Task.retry")
-    def test_dispatch_delivery_fail_and_retry(self, mock_retry):
-        from celery.exceptions import Retry
+    @patch("common.telegram.requests.post")
+    def test_rate_limit_is_retried_only_when_due(self, post):
+        now = timezone.now()
+        post.return_value.status_code = 429
+        post.return_value.json.return_value = {"ok": False, "parameters": {"retry_after": 75}}
+        with patch("notifications.tasks.timezone.now", return_value=now):
+            dispatch_delivery_job(str(self.delivery.pk))
+            dispatch_delivery_job(str(self.delivery.pk))
+            self.assertEqual(process_pending_deliveries()["retried_count"], 0)
+        self.delivery.refresh_from_db()
+        self.assertEqual(self.delivery.status, NotificationStatus.PENDING)
+        self.assertEqual(self.delivery.retry_at, now + timedelta(seconds=75))
+        post.assert_called_once()
 
-        mock_retry.side_effect = Retry("Mock retry trigger", None)
+        post.return_value.status_code = 200
+        post.return_value.json.return_value = {"ok": True, "result": {"message_id": 44}}
+        with patch("notifications.tasks.timezone.now", return_value=self.delivery.retry_at):
+            self.assertEqual(process_pending_deliveries()["retried_count"], 1)
+        self.delivery.refresh_from_db()
+        self.assertEqual(self.delivery.status, NotificationStatus.SENT)
+        self.assertEqual(self.delivery.attempts, 2)
 
-        # Create a user named "failuser" specifically to trigger mock failure in _execute_mock_dispatch
-        fail_user = User.objects.create_user(
-            username="failuser",
-            email="failuser@example.com",
-            password="testpassword123",  # nosec
+    @patch("common.telegram.requests.post", side_effect=requests.ConnectTimeout)
+    def test_retries_stop_after_three_attempts(self, post):
+        NotificationDelivery.objects.filter(pk=self.delivery.pk).update(attempts=2)
+        dispatch_delivery_job(str(self.delivery.pk))
+        self.delivery.refresh_from_db()
+        self.assertEqual(self.delivery.attempts, 3)
+        self.assertEqual(self.delivery.status, NotificationStatus.FAILED)
+        self.assertEqual(process_pending_deliveries()["retried_count"], 0)
+        post.assert_called_once()
+
+    @patch("common.telegram.requests.post", side_effect=requests.ReadTimeout)
+    def test_uncertain_delivery_is_not_sent_again(self, post):
+        dispatch_delivery_job(str(self.delivery.pk))
+        dispatch_delivery_job(str(self.delivery.pk))
+        self.delivery.refresh_from_db()
+        self.assertEqual(self.delivery.status, NotificationStatus.UNKNOWN)
+        self.assertEqual(process_pending_deliveries()["retried_count"], 0)
+        post.assert_called_once()
+
+    @patch("common.telegram.requests.post")
+    def test_unlinked_recipient_is_never_contacted(self, post):
+        self.profile.telegram_chat_id = None
+        self.profile.save(update_fields=["telegram_chat_id"])
+        dispatch_delivery_job(str(self.delivery.pk))
+        self.delivery.refresh_from_db()
+        self.assertEqual(self.delivery.status, NotificationStatus.FAILED)
+        self.assertEqual(self.delivery.error_message, "telegram_private_chat_not_linked")
+        post.assert_not_called()
+
+    @patch("notifications.tasks.dispatch_delivery_job.apply_async", side_effect=OperationalError("Broker unavailable"))
+    def test_broker_failure_leaves_delivery_pending_for_recovery(self, publish):
+        self.assertFalse(enqueue_delivery(str(self.delivery.pk)))
+        publish.side_effect = None
+        self.assertEqual(process_pending_deliveries()["retried_count"], 1)
+        self.delivery.refresh_from_db()
+        self.assertEqual(self.delivery.status, NotificationStatus.PENDING)
+        self.assertEqual(self.delivery.attempts, 0)
+
+    @patch("notifications.tasks.dispatch_delivery_job.apply_async")
+    def test_abandoned_claim_becomes_unknown(self, publish):
+        NotificationDelivery.objects.filter(pk=self.delivery.pk).update(
+            status=NotificationStatus.PROCESSING, last_attempt=timezone.now() - timedelta(minutes=6)
         )
-        fail_notif = Notification.objects.create(user=fail_user, title="Fail Task", message="Fail task message")
-        fail_delivery = NotificationDelivery.objects.create(
-            notification=fail_notif, channel=NotificationChannel.TELEGRAM, status=NotificationStatus.PENDING
-        )
-
-        with self.assertRaises(Retry):
-            dispatch_delivery_job(str(fail_delivery.id))
-
-        fail_delivery.refresh_from_db()
-
-        self.assertEqual(fail_delivery.status, NotificationStatus.FAILED)
-        self.assertEqual(fail_delivery.attempts, 1)
-        self.assertIn("Mock dispatch error", fail_delivery.error_message)
-        # Should call Celery task retry
-        mock_retry.assert_called_once()
-
-    @patch("notifications.tasks.dispatch_delivery_job.delay")
-    def test_process_pending_deliveries_picks_up_stuck_ones(self, mock_dispatch):
-        # Add a failed delivery with < 3 attempts
-        failed_del = NotificationDelivery.objects.create(
-            notification=self.notification,
-            channel=NotificationChannel.TELEGRAM,
-            status=NotificationStatus.FAILED,
-            attempts=1,
-        )
-        # Add a failed delivery with >= 3 attempts (should be ignored/pruned)
-        max_failed_del = NotificationDelivery.objects.create(
-            notification=self.notification,
-            channel=NotificationChannel.BROWSER,
-            status=NotificationStatus.FAILED,
-            attempts=3,
-        )
-
-        res = process_pending_deliveries()
-        # Should pick up: self.delivery (pending, 0 attempts) and failed_del (failed, 1 attempt). max_failed_del is ignored.
-        self.assertEqual(res["retried_count"], 2)
-        self.assertEqual(mock_dispatch.call_count, 2)
+        self.assertEqual(process_pending_deliveries()["retried_count"], 0)
+        self.delivery.refresh_from_db()
+        self.assertEqual(self.delivery.status, NotificationStatus.UNKNOWN)
+        publish.assert_not_called()

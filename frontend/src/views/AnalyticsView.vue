@@ -129,6 +129,60 @@
             </div>
           </div>
 
+          <!-- Sun'iy Intellekt Tahlili va Tavsiyalar -->
+          <div class="ai-insights-section stats-glass">
+            <div class="ai-insights-header">
+              <div class="ai-header-title">
+                <span class="ai-spark-icon">✨</span>
+                <h3>AI Diagnostika & Tavsiyalar</h3>
+              </div>
+              <button 
+                class="btn-refresh-insights" 
+                @click="fetchAIInsights(true)" 
+                :disabled="loadingInsights"
+                title="Qayta tahlil qilish"
+              >
+                <span v-if="loadingInsights" class="btn-refresh-spinner"></span>
+                <span v-else>🔄</span>
+              </button>
+            </div>
+            
+            <div v-if="loadingInsights" class="ai-insights-loading">
+              <div class="skeleton-line shadow-pulse" style="width: 90%; height: 16px; margin-bottom: 8px;" />
+              <div class="skeleton-line shadow-pulse" style="width: 95%; height: 16px; margin-bottom: 8px;" />
+              <div class="skeleton-line shadow-pulse" style="width: 75%; height: 16px; margin-bottom: 8px;" />
+              <p class="loading-label">Gemini AI ma'lumotlarni tahlil qilmoqda...</p>
+            </div>
+            
+            <div v-else-if="aiInsights" class="ai-insights-body">
+              <div class="insights-markdown">
+                <component
+                  :is="line.tag"
+                  v-for="(line, index) in formattedAIInsights"
+                  :key="index"
+                  :class="line.style"
+                >
+                  <template
+                    v-for="(part, partIndex) in line.parts"
+                    :key="partIndex"
+                  >
+                    <strong v-if="partIndex % 2">{{ part }}</strong>
+                    <template v-else>
+                      {{ part }}
+                    </template>
+                  </template>
+                </component>
+              </div>
+            </div>
+            
+            <div v-else class="ai-insights-empty">
+              <p>AI diagnostika hisoboti yuklanmadi.</p>
+              <button class="btn-load-insights" @click="fetchAIInsights(false)">
+                Hisobotni yuklash
+              </button>
+            </div>
+          </div>
+
           <!-- Middle Line Chart (SVG based) -->
           <div class="chart-section stats-glass">
             <h3 class="section-subtitle">
@@ -345,24 +399,34 @@ export default {
     return {
       range: 'week',
       stats: null,
-      loading: false
+      loading: false,
+      aiInsights: null,
+      loadingInsights: false
     };
   },
   computed: {
+    formattedAIInsights() {
+      return (this.aiInsights || '').split(/\r?\n/).map(line => line.trim()).filter(Boolean).map(line => {
+        const heading = line.match(/^#{1,3}\s+(.+)$/);
+        const bullet = line.match(/^[-*]\s+(.+)$/);
+        const text = heading?.[1] || bullet?.[1] || line;
+        return {
+          tag: heading ? 'h4' : 'p',
+          style: heading ? 'insight-h' : bullet ? 'insight-li' : 'insight-p',
+          parts: text.split(/\*\*([^*]+)\*\*/g)
+        };
+      });
+    },
     chartPoints() {
       if (!this.stats || !this.stats.daily_history.length) return [];
       const history = this.stats.daily_history;
       const count = history.length;
 
-      // We want to map points inside our SVG viewbox dimensions:
-      // Width: 50 to 750 (delta = 700)
-      // Height: 210 (bottom) to 30 (top) (delta = 180)
       const xStart = 50;
       const xEnd = 750;
       const yBottom = 210;
       const yTop = 30;
 
-      // Find max count to scale
       let maxVal = 1;
       history.forEach(d => {
         if (d.completed_tasks > maxVal) maxVal = d.completed_tasks;
@@ -372,7 +436,6 @@ export default {
       return history.map((day, idx) => {
         const x = xStart + (idx * (xEnd - xStart)) / (count - 1);
 
-        // Calculate Y mappings (inverted as 0 is top)
         const tasksY = yBottom - ((day.completed_tasks / maxVal) * (yBottom - yTop));
         const habitsY = yBottom - ((day.completed_habits / maxVal) * (yBottom - yTop));
 
@@ -395,7 +458,6 @@ export default {
       const pts = this.chartPoints;
       if (!pts.length) return '';
       const lineStr = pts.map(p => `${p.x} ${p.tasksY}`).join(' L ');
-      // close path at bottom right & left
       return `M ${pts[0].x} 210 L ` + lineStr + ` L ${pts[pts.length - 1].x} 210 Z`;
     },
     habitsLinePath() {
@@ -407,12 +469,12 @@ export default {
       const pts = this.chartPoints;
       if (!pts.length) return '';
       const lineStr = pts.map(p => `${p.x} ${p.habitsY}`).join(' L ');
-      // close path at bottom right & left
       return `M ${pts[0].x} 210 L ` + lineStr + ` L ${pts[pts.length - 1].x} 210 Z`;
     }
   },
   created() {
     this.fetchStats();
+    this.fetchAIInsights();
   },
   methods: {
     async fetchStats() {
@@ -428,14 +490,30 @@ export default {
         this.loading = false
       }
     },
+    async fetchAIInsights(refresh = false) {
+      this.loadingInsights = true
+      try {
+        const params = { range: this.range }
+        if (refresh) {
+          params.force = '1'
+        }
+        const res = await axios.get('/api/v1/analytics/ai-insights/', { params })
+        this.aiInsights = res.data.insights
+      } catch (err) {
+        console.error('Error fetching AI analytics insights:', err)
+        this.aiInsights = null
+      } finally {
+        this.loadingInsights = false
+      }
+    },
     setRange(r) {
       if (this.range === r) return;
       this.range = r;
       this.fetchStats();
+      this.fetchAIInsights();
     },
     filterXLabels(points) {
       if (this.range === 'month') {
-        // Only return every 3rd or 4th label to avoid overlapping labels on monthly charts
         return points.filter((p, idx) => idx % 4 === 0);
       }
       return points;
@@ -1000,5 +1078,187 @@ export default {
   .reminder-kpis {
     grid-template-columns: 1fr !important;
   }
+}
+
+/* AI Productivity Insights Styling */
+.ai-insights-section {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  padding: 1.75rem;
+  background: rgba(99, 102, 241, 0.02);
+  border: 1px solid rgba(99, 102, 241, 0.08);
+  box-shadow: inset 0 0 15px rgba(99, 102, 241, 0.01);
+  position: relative;
+  overflow: hidden;
+}
+
+/* Glass accent flare background */
+.ai-insights-section::before {
+  content: '';
+  position: absolute;
+  top: -80px;
+  right: -80px;
+  width: 160px;
+  height: 160px;
+  background: radial-gradient(circle, rgba(99, 102, 241, 0.15) 0%, transparent 70%);
+  filter: blur(20px);
+  pointer-events: none;
+}
+
+.ai-insights-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  padding-bottom: 0.75rem;
+}
+
+.ai-header-title {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.ai-header-title h3 {
+  font-size: 1.2rem;
+  font-weight: 700;
+  margin: 0;
+  background: linear-gradient(135deg, #a5b4fc, #818cf8);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.ai-spark-icon {
+  font-size: 1.25rem;
+  animation: float 2.5s ease-in-out infinite;
+}
+
+@keyframes float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+
+.btn-refresh-insights {
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  color: #a5b4fc;
+  cursor: pointer;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s ease;
+  padding: 0;
+  font-size: 0.95rem;
+}
+
+.btn-refresh-insights:hover:not(:disabled) {
+  background: rgba(99, 102, 241, 0.1);
+  border-color: rgba(99, 102, 241, 0.3);
+  transform: rotate(180deg);
+}
+
+.btn-refresh-spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid rgba(165, 180, 252, 0.2);
+  border-top-color: #a5b4fc;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+.ai-insights-loading {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 1rem 0;
+}
+
+.skeleton-line {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 4px;
+}
+
+.shadow-pulse {
+  animation: pulse 1.5s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 0.5; }
+  50% { opacity: 0.8; }
+}
+
+.loading-label {
+  font-size: 0.85rem;
+  color: #94a3b8;
+  margin: 0.5rem 0 0 0;
+  font-style: italic;
+}
+
+.ai-insights-body {
+  margin-top: 0.5rem;
+}
+
+.insights-markdown {
+  max-width: 65ch;
+  line-height: 1.62;
+  color: #cbd5e1;
+  font-size: clamp(0.95rem, 1.5vw, 1.05rem);
+}
+
+/* Parsed styling elements */
+.insights-markdown :deep(.insight-p) {
+  margin-bottom: 1.25rem;
+}
+
+.insights-markdown :deep(.insight-h) {
+  font-size: clamp(1.05rem, 1.8vw, 1.2rem);
+  font-weight: 700;
+  color: #f8fafc;
+  margin: 1.5rem 0 0.75rem 0;
+  display: flex;
+  align-items: center;
+}
+
+.insights-markdown :deep(.insight-li) {
+  list-style: none;
+  position: relative;
+  padding-left: 1.25rem;
+  margin-bottom: 0.5rem;
+}
+
+.insights-markdown :deep(.insight-li::before) {
+  content: "•";
+  color: #818cf8;
+  font-weight: bold;
+  position: absolute;
+  left: 0.25rem;
+}
+
+.ai-insights-empty {
+  text-align: center;
+  padding: 1.5rem 0;
+  color: #64748b;
+  font-size: 0.95rem;
+}
+
+.btn-load-insights {
+  background: rgba(99, 102, 241, 0.1);
+  border: 1px solid rgba(99, 102, 241, 0.3);
+  color: #a5b4fc;
+  padding: 0.5rem 1.25rem;
+  border-radius: 8px;
+  font-weight: 600;
+  cursor: pointer;
+  margin-top: 0.75rem;
+  transition: all 0.2s ease;
+}
+
+.btn-load-insights:hover {
+  background: rgba(99, 102, 241, 0.2);
 }
 </style>

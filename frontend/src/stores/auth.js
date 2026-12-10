@@ -15,8 +15,7 @@ export const useAuthStore = defineStore('auth', {
         isAuthenticated: (state) => state.isLoggedIn
     },
     actions: {
-        setTokens(access, refresh) {
-            // Keep parameters for compatibility but save login state in local marker
+        markLoggedIn() {
             this.isLoggedIn = true
             localStorage.setItem('is_authenticated', 'true')
         },
@@ -27,15 +26,6 @@ export const useAuthStore = defineStore('auth', {
             delete axios.defaults.headers.common['Authorization']
             if (router.currentRoute.value.name !== 'login' && router.currentRoute.value.name !== 'register') {
                 router.push({ name: 'login' })
-            }
-        },
-        async requestOTP(telegram_handle) {
-            this.loading = true
-            try {
-                const response = await axios.post('/api/auth/login/', { telegram_handle })
-                return response.data
-            } finally {
-                this.loading = false
             }
         },
         async register(first_name, last_name, telegram_handle) {
@@ -51,12 +41,12 @@ export const useAuthStore = defineStore('auth', {
                 this.loading = false
             }
         },
-        async verifyOTP(telegram_handle, otp_code) {
+        async verifyOTP(login_ticket, otp_code) {
             this.loading = true
             try {
-                const response = await axios.post('/api/auth/verify/', { telegram_handle, otp_code })
-                const { access, refresh, user } = response.data
-                this.setTokens(access, refresh)
+                const response = await axios.post('/api/auth/verify/', { login_ticket, otp_code })
+                const { user } = response.data
+                this.markLoggedIn()
                 this.user = user
                 return user
             } catch (error) {
@@ -88,6 +78,7 @@ export const useAuthStore = defineStore('auth', {
 })
 
 let refreshPromise = null
+let csrfTokenPromise = null
 
 // Helper to determine if we should skip intercepting token refresh on specific auth endpoints
 const isAuthEndpoint = (url) => {
@@ -98,11 +89,20 @@ const isAuthEndpoint = (url) => {
     )
 }
 
-// Setup Axios request interceptor (no header injection required as withCredentials handles cookie injection)
-axios.interceptors.request.use(
-    (config) => config,
-    (error) => Promise.reject(error)
-)
+axios.interceptors.request.use(async (config) => {
+    if (!config.url?.startsWith('/api/') || ['get', 'head', 'options'].includes(config.method)) {
+        return config
+    }
+    if (!csrfTokenPromise) {
+        csrfTokenPromise = axios.get('/api/auth/csrf/').then(({ data }) => data.csrfToken).catch((error) => {
+            csrfTokenPromise = null
+            throw error
+        })
+    }
+    const csrfToken = await csrfTokenPromise
+    config.headers.set('X-CSRFToken', csrfToken)
+    return config
+})
 
 // Setup Axios response interceptor for automatic refresh on 401 and fallback session clearing
 axios.interceptors.response.use(

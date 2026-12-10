@@ -1,6 +1,8 @@
 from datetime import timedelta
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.db import IntegrityError
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework import status
@@ -58,6 +60,41 @@ class CalendarEventAPITests(APITestCase):
         }
         res = self.client.post("/api/v1/calendar-events/", payload)
         self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_patch_start_time_must_precede_saved_end_time(self):
+        end_time = self.now + timedelta(hours=1)
+        event = CalendarEvent.objects.create(user=self.user, title="Meeting", start_time=self.now, end_time=end_time)
+        url = f"/api/v1/calendar-events/{event.pk}/"
+        res = self.client.patch(url, {"start_time": end_time.isoformat()}, format="json")
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+        event.refresh_from_db()
+        self.assertEqual(event.start_time, self.now)
+
+    def test_create_event_and_linked_reminder_together(self):
+        start_time = self.now + timedelta(hours=2)
+        data = {
+            "title": "Meeting",
+            "start_time": start_time.isoformat(),
+            "end_time": (start_time + timedelta(hours=1)).isoformat(),
+            "create_reminder": True,
+        }
+        res = self.client.post("/api/v1/calendar-events/", data, format="json")
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        reminder = Reminder.objects.get(calendar_event_id=res.data["id"], user=self.user)
+        self.assertEqual(reminder.remind_at, start_time - timedelta(minutes=15))
+
+    @patch("calendar_events.serializers.Reminder.objects.create", side_effect=IntegrityError)
+    def test_event_is_rolled_back_if_reminder_cannot_be_saved(self, create_reminder):
+        data = {
+            "title": "Meeting",
+            "start_time": self.now.isoformat(),
+            "end_time": (self.now + timedelta(hours=1)).isoformat(),
+            "create_reminder": True,
+        }
+        res = self.client.post("/api/v1/calendar-events/", data, format="json")
+        self.assertEqual(res.status_code, status.HTTP_500_INTERNAL_SERVER_ERROR)
+        create_reminder.assert_called_once()
+        self.assertFalse(CalendarEvent.objects.filter(user=self.user).exists())
 
     def test_event_reminders_link(self):
         event = CalendarEvent.objects.create(

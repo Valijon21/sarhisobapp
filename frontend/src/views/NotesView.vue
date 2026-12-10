@@ -1,404 +1,404 @@
 <template>
-    <div class="notes-container">
-      <!-- Main Grid -->
-      <main class="notes-grid">
-        <!-- Sidebar notes list -->
+  <div class="notes-container">
+    <!-- Main Grid -->
+    <main class="notes-grid">
+      <!-- Sidebar notes list -->
 
-        <section :class="['notes-sidebar', 'card-glass', { 'mobile-hidden': selectedNote }]">
-          <div class="search-actions">
-            <input
+      <section :class="['notes-sidebar', 'card-glass', { 'mobile-hidden': selectedNote }]">
+        <div class="search-actions">
+          <input
 
-              v-model="searchQuery"
+            v-model="searchQuery"
 
-              type="text"
+            type="text"
 
-              placeholder="Qidiruv..."
+            placeholder="Qidiruv..."
 
-              class="input-search"
+            class="input-search"
 
-              @input="fetchNotes"
-            >
-
-            <button
-
-              class="btn-primary add-btn"
-
-              @click="createNote"
-            >
-              + Yangi Eslatma
-            </button>
-          </div>
-
-          <div
-
-            v-if="loadingNotes"
-
-            class="loading-state"
+            @input="fetchNotes"
           >
-            <span class="spinner" /> Yuklanmoqda...
-          </div>
 
-          <div
+          <button
 
-            v-else-if="notes.length === 0"
+            class="btn-primary add-btn"
 
-            class="empty-state"
+            @click="createNote"
           >
-            Eslatmalar topilmadi.
-          </div>
+            + Yangi Eslatma
+          </button>
+        </div>
 
-          <div
-
-            v-else
-
-            class="notes-list"
-          >
-            <div
-
-              v-for="item in notes"
-
-              :key="item.id"
-
-              class="note-item"
-
-              :class="{ active: selectedNote && selectedNote.id === item.id }"
-
-              @click="selectNote(item)"
-            >
-              <div class="note-item-meta">
-                <h3 class="note-item-title">
-                  {{ item.title || 'Sarlavhasiz' }}
-                </h3>
-
-                <button
-
-                  class="btn-delete"
-
-                  @click.stop="deleteNote(item.id)"
-                >
-                  &times;
-                </button>
-              </div>
-
-              <p class="note-item-snippet">
-                {{ item.content ? truncateText(item.content, 60) : 'Matn yo\'q...' }}
-              </p>
-
-              <span class="note-item-date">{{ formatDate(item.updated_at) }}</span>
-            </div>
-          </div>
-        </section>
-
-        <!-- Editor Panel -->
-
-        <section
-
-          v-if="selectedNote"
-
-          :class="['editor-section', 'card-glass', { 'mobile-hidden': !selectedNote }]"
-        >
-          <div class="editor-header">
-            <button
-
-              class="btn-mobile-back"
-
-              @click="selectedNote = null"
-            >
-              &larr; Orqaga
-            </button>
-
-            <input
-
-              v-model="selectedNote.title"
-
-              type="text"
-
-              placeholder="Sarlavhani kiriting..."
-
-              class="input-title"
-
-              @blur="saveNote"
-            >
-
-            <button
-
-              class="btn-primary"
-
-              @click="saveNote"
-            >
-              Saqlash
-            </button>
-          </div>
-
-          <!-- Textarea -->
-
-          <textarea
-
-            v-model="selectedNote.content"
-
-            placeholder="Eslatma matnini bu yerga yozing..."
-
-            class="editor-textarea"
-
-            @blur="saveNote"
-          />
-
-          <hr class="divider">
-
-          <!-- Audio attachments area -->
-
-          <div class="audio-panel">
-            <h3 class="audio-panel-title">
-              Ovozli eslatmalar
-            </h3>
-
-            <!-- Recorder Control -->
-
-            <div class="voice-recorder-card">
-              <!-- Microphone Device Selection Dropdown -->
-
-              <div
-
-                v-if="audioDevices.length > 0 && !isRecording"
-
-                class="device-select-container"
-              >
-                <label
-
-                  for="mic-select"
-
-                  class="device-label"
-                >Mikrofonni tanlang:</label>
-
-                <select
-
-                  id="mic-select"
-
-                  v-model="selectedAudioDeviceId"
-
-                  class="device-select"
-                >
-                  <option value="">
-                    Tizim tanlagan standart (Default)
-                  </option>
-
-                  <option
-
-                    v-for="device in audioDevices"
-
-                    :key="device.deviceId"
-
-                    :value="device.deviceId"
-                  >
-                    {{ device.label || `Mikrofon (${device.deviceId.slice(0, 8)}...)` }}
-                  </option>
-                </select>
-              </div>
-
-              <div class="recorder-controls">
-                <button
-
-                  v-if="!isRecording"
-
-                  class="btn-record"
-
-                  @click="startRecording"
-                >
-                  🎙️ Yozishni boshlash
-                </button>
-
-                <button
-
-                  v-else
-
-                  class="btn-stop-record"
-
-                  @click="stopRecording"
-                >
-                  🛑 Yozishni yakunlash ({{ recordingDurationSeconds }}s)
-                </button>
-              </div>
-
-              <!-- Beautiful sound wave visualizer -->
-
-              <div
-
-                v-if="isRecording"
-
-                class="audio-wave-visualizer"
-              >
-                <div
-
-                  v-for="i in 12"
-
-                  :key="i"
-
-                  class="wave-bar"
-
-                  :style="{
-
-                    transform: `scaleY(${0.15 + (audioLevel / 255) * (0.85 + Math.abs(Math.sin(i * 0.5 + audioLevel * 0.15)) * 1.5)})`,
-
-                    opacity: 0.3 + (audioLevel / 255) * 0.7
-
-                  }"
-                />
-              </div>
-
-              <div
-
-                v-if="recordingBlobUrl"
-
-                class="recorder-preview"
-              >
-                <span class="preview-label">Yozuv tayyor:</span>
-
-                <audio
-
-                  :src="recordingBlobUrl"
-
-                  controls
-
-                  class="audio-preview-player"
-                />
-
-                <button
-
-                  class="btn-success"
-
-                  :disabled="uploadingRecording"
-
-                  @click="uploadRecording"
-                >
-                  {{ uploadingRecording ? 'Yuklanmoqda...' : 'Eslatmaga yuklash' }}
-                </button>
-              </div>
-            </div>
-
-            <!-- Attachments list -->
-
-            <div class="media-assets-list">
-              <div
-
-                v-for="asset in selectedNote.media_assets"
-
-                :key="asset.id"
-
-                class="asset-item"
-              >
-                <div class="asset-meta">
-                  <span class="asset-name">Yozib olingan ovoz (ID: {{ asset.id.slice(0,8) }})</span>
-
-                  <span class="asset-date">{{ formatDate(asset.created_at) }}</span>
-                </div>
-
-                <audio
-
-                  :src="asset.file_url || asset.file"
-
-                  controls
-
-                  class="asset-audio-player"
-                />
-
-                <!-- Link with reminder -->
-
-                <div class="reminder-linker">
-                  <label class="linker-label">Eslatkich signalga biriktirish:</label>
-
-                  <div class="linker-controls">
-                    <select
-
-                      v-model="linkedReminderMap[asset.id]"
-
-                      class="linker-select"
-                    >
-                      <option :value="null">
-                        Biriktirilmagan
-                      </option>
-
-                      <option
-
-                        v-for="rem in reminders"
-
-                        :key="rem.id"
-
-                        :value="rem.id"
-                      >
-                        {{ rem.title }} ({{ formatDate(rem.remind_at) }})
-                      </option>
-                    </select>
-
-                    <button
-
-                      class="btn-link"
-
-                      @click="linkAssetToReminder(asset.id)"
-                    >
-                      Ulash
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section
-          v-else
-          class="editor-section-empty card-glass"
-        >
-          <span class="empty-icon">📝</span>
-          <h3>Eslatmani boshlash yoki tanlash uchun chap paneldan foydalaning</h3>
-        </section>
-    
-
-        <!-- Custom Delete Confirmation Modal (Teleported to body for proper centering) -->
-      </main>
-
-      <Teleport to="body">
         <div
-          v-if="showDeleteConfirm"
-          class="custom-modal-overlay"
-          @click="cancelDelete"
+
+          v-if="loadingNotes"
+
+          class="loading-state"
+        >
+          <span class="spinner" /> Yuklanmoqda...
+        </div>
+
+        <div
+
+          v-else-if="notes.length === 0"
+
+          class="empty-state"
+        >
+          Eslatmalar topilmadi.
+        </div>
+
+        <div
+
+          v-else
+
+          class="notes-list"
         >
           <div
-            class="custom-modal-card"
-            @click.stop
+
+            v-for="item in notes"
+
+            :key="item.id"
+
+            class="note-item"
+
+            :class="{ active: selectedNote && selectedNote.id === item.id }"
+
+            @click="selectNote(item)"
           >
-            <div class="custom-modal-icon">
-              🗑️
+            <div class="note-item-meta">
+              <h3 class="note-item-title">
+                {{ item.title || 'Sarlavhasiz' }}
+              </h3>
+
+              <button
+
+                class="btn-delete"
+
+                @click.stop="deleteNote(item.id)"
+              >
+                &times;
+              </button>
             </div>
 
-            <h3 class="custom-modal-title">
-              Eslatmaning o'chirilishi
-            </h3>
-
-            <p class="custom-modal-text">
-              Ushbu eslatmani rostdan ham o'chirib tashlamoqchimisiz? Bu amalni orqaga qaytarib bo'lmaydi.
+            <p class="note-item-snippet">
+              {{ item.content ? truncateText(item.content, 60) : 'Matn yo\'q...' }}
             </p>
 
-            <div class="custom-modal-actions">
-              <button
-                type="button"
-                class="btn btn-secondary"
-                @click="cancelDelete"
+            <span class="note-item-date">{{ formatDate(item.updated_at) }}</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Editor Panel -->
+
+      <section
+
+        v-if="selectedNote"
+
+        :class="['editor-section', 'card-glass', { 'mobile-hidden': !selectedNote }]"
+      >
+        <div class="editor-header">
+          <button
+
+            class="btn-mobile-back"
+
+            @click="selectedNote = null"
+          >
+            &larr; Orqaga
+          </button>
+
+          <input
+
+            v-model="selectedNote.title"
+
+            type="text"
+
+            placeholder="Sarlavhani kiriting..."
+
+            class="input-title"
+
+            @blur="saveNote"
+          >
+
+          <button
+
+            class="btn-primary"
+
+            @click="saveNote"
+          >
+            Saqlash
+          </button>
+        </div>
+
+        <!-- Textarea -->
+
+        <textarea
+
+          v-model="selectedNote.content"
+
+          placeholder="Eslatma matnini bu yerga yozing..."
+
+          class="editor-textarea"
+
+          @blur="saveNote"
+        />
+
+        <hr class="divider">
+
+        <!-- Audio attachments area -->
+
+        <div class="audio-panel">
+          <h3 class="audio-panel-title">
+            Ovozli eslatmalar
+          </h3>
+
+          <!-- Recorder Control -->
+
+          <div class="voice-recorder-card">
+            <!-- Microphone Device Selection Dropdown -->
+
+            <div
+
+              v-if="audioDevices.length > 0 && !isRecording"
+
+              class="device-select-container"
+            >
+              <label
+
+                for="mic-select"
+
+                class="device-label"
+              >Mikrofonni tanlang:</label>
+
+              <select
+
+                id="mic-select"
+
+                v-model="selectedAudioDeviceId"
+
+                class="device-select"
               >
-                Bekor qilish
+                <option value="">
+                  Tizim tanlagan standart (Default)
+                </option>
+
+                <option
+
+                  v-for="device in audioDevices"
+
+                  :key="device.deviceId"
+
+                  :value="device.deviceId"
+                >
+                  {{ device.label || `Mikrofon (${device.deviceId.slice(0, 8)}...)` }}
+                </option>
+              </select>
+            </div>
+
+            <div class="recorder-controls">
+              <button
+
+                v-if="!isRecording"
+
+                class="btn-record"
+
+                @click="startRecording"
+              >
+                🎙️ Yozishni boshlash
               </button>
 
               <button
-                type="button"
-                class="btn btn-danger"
-                @click="confirmDeleteNote"
+
+                v-else
+
+                class="btn-stop-record"
+
+                @click="stopRecording"
               >
-                Ha, o'chirish
+                🛑 Yozishni yakunlash ({{ recordingDurationSeconds }}s)
               </button>
+            </div>
+
+            <!-- Beautiful sound wave visualizer -->
+
+            <div
+
+              v-if="isRecording"
+
+              class="audio-wave-visualizer"
+            >
+              <div
+
+                v-for="i in 12"
+
+                :key="i"
+
+                class="wave-bar"
+
+                :style="{
+
+                  transform: `scaleY(${0.15 + (audioLevel / 255) * (0.85 + Math.abs(Math.sin(i * 0.5 + audioLevel * 0.15)) * 1.5)})`,
+
+                  opacity: 0.3 + (audioLevel / 255) * 0.7
+
+                }"
+              />
+            </div>
+
+            <div
+
+              v-if="recordingBlobUrl"
+
+              class="recorder-preview"
+            >
+              <span class="preview-label">Yozuv tayyor:</span>
+
+              <audio
+
+                :src="recordingBlobUrl"
+
+                controls
+
+                class="audio-preview-player"
+              />
+
+              <button
+
+                class="btn-success"
+
+                :disabled="uploadingRecording"
+
+                @click="uploadRecording"
+              >
+                {{ uploadingRecording ? 'Yuklanmoqda...' : 'Eslatmaga yuklash' }}
+              </button>
+            </div>
+          </div>
+
+          <!-- Attachments list -->
+
+          <div class="media-assets-list">
+            <div
+
+              v-for="asset in selectedNote.media_assets"
+
+              :key="asset.id"
+
+              class="asset-item"
+            >
+              <div class="asset-meta">
+                <span class="asset-name">Yozib olingan ovoz (ID: {{ asset.id.slice(0,8) }})</span>
+
+                <span class="asset-date">{{ formatDate(asset.created_at) }}</span>
+              </div>
+
+              <audio
+
+                :src="asset.file_url || asset.file"
+
+                controls
+
+                class="asset-audio-player"
+              />
+
+              <!-- Link with reminder -->
+
+              <div class="reminder-linker">
+                <label class="linker-label">Eslatkich signalga biriktirish:</label>
+
+                <div class="linker-controls">
+                  <select
+
+                    v-model="linkedReminderMap[asset.id]"
+
+                    class="linker-select"
+                  >
+                    <option :value="null">
+                      Biriktirilmagan
+                    </option>
+
+                    <option
+
+                      v-for="rem in reminders"
+
+                      :key="rem.id"
+
+                      :value="rem.id"
+                    >
+                      {{ rem.title }} ({{ formatDate(rem.remind_at) }})
+                    </option>
+                  </select>
+
+                  <button
+
+                    class="btn-link"
+
+                    @click="linkAssetToReminder(asset.id)"
+                  >
+                    Ulash
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         </div>
-      </Teleport>
-    </div>
+      </section>
+
+      <section
+        v-else
+        class="editor-section-empty card-glass"
+      >
+        <span class="empty-icon">📝</span>
+        <h3>Eslatmani boshlash yoki tanlash uchun chap paneldan foydalaning</h3>
+      </section>
+    
+
+      <!-- Custom Delete Confirmation Modal (Teleported to body for proper centering) -->
+    </main>
+
+    <Teleport to="body">
+      <div
+        v-if="showDeleteConfirm"
+        class="custom-modal-overlay"
+        @click="cancelDelete"
+      >
+        <div
+          class="custom-modal-card"
+          @click.stop
+        >
+          <div class="custom-modal-icon">
+            🗑️
+          </div>
+
+          <h3 class="custom-modal-title">
+            Eslatmaning o'chirilishi
+          </h3>
+
+          <p class="custom-modal-text">
+            Ushbu eslatmani rostdan ham o'chirib tashlamoqchimisiz? Bu amalni orqaga qaytarib bo'lmaydi.
+          </p>
+
+          <div class="custom-modal-actions">
+            <button
+              type="button"
+              class="btn btn-secondary"
+              @click="cancelDelete"
+            >
+              Bekor qilish
+            </button>
+
+            <button
+              type="button"
+              class="btn btn-danger"
+              @click="confirmDeleteNote"
+            >
+              Ha, o'chirish
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+  </div>
 </template>
 
 <script>
@@ -433,6 +433,7 @@ export default {
       audioChunks: [],
 
       audioContext: null,
+      recorderDisposed: false,
 
       analyser: null,
 
@@ -482,6 +483,12 @@ export default {
 
     }
 
+  },
+
+  beforeUnmount() {
+    this.recorderDisposed = true;
+    navigator.mediaDevices?.removeEventListener?.('devicechange', this.loadAudioDevices);
+    this.clearRecorder();
   },
 
   methods: {
@@ -684,6 +691,7 @@ export default {
 
       try {
 
+        if (!navigator.mediaDevices?.enumerateDevices) return;
         const devices = await navigator.mediaDevices.enumerateDevices();
 
         this.audioDevices = devices.filter(d => d.kind === 'audioinput');
@@ -727,6 +735,10 @@ export default {
         };
 
         const stream = await navigator.mediaDevices.getUserMedia(constraints);
+        if (this.recorderDisposed) {
+          stream.getTracks().forEach(track => track.stop());
+          return;
+        }
 
         // --- WebRTC Mic Diagnostics ---
 
@@ -820,6 +832,8 @@ export default {
 
         this.mediaRecorder.onstop = () => {
 
+          stream.getTracks().forEach(track => track.stop());
+          if (!this.mediaRecorder) return;
           const actualMime = this.mediaRecorder.mimeType || 'audio/webm';
 
           this.recordingBlob = new Blob(this.audioChunks, { type: actualMime });
@@ -830,7 +844,6 @@ export default {
 
           this.recordingBlobUrl = URL.createObjectURL(this.recordingBlob);
 
-          stream.getTracks().forEach(track => track.stop());
 
         };
 
@@ -940,6 +953,7 @@ export default {
 
       this.recordingDurationSeconds = 0;
 
+      if (this.recordingBlobUrl) URL.revokeObjectURL(this.recordingBlobUrl);
       this.recordingBlobUrl = null;
 
       this.recordingBlob = null;

@@ -46,12 +46,12 @@
                 target="_blank"
                 class="bot-card-link"
               >@Sarhisob_app_bot</a>
-              botimizga kirib <strong>/start</strong> yoki <strong>/code</strong> buyrug'ini yuboring.
+              botini oching, <strong>/start</strong> tugmasini bosing va kelgan xabardagi <strong>Login</strong> orqali kiring.
             </p>
           </div>
         </div>
 
-        <div class="input-group">
+        <div v-if="loginTicket" class="input-group">
           <label
             for="otp-field"
             class="input-label"
@@ -61,6 +61,8 @@
             v-model="otpCode"
             type="text"
             name="otp_code"
+            autocomplete="one-time-code"
+            inputmode="numeric"
             placeholder="######"
             maxlength="6"
             pattern="[0-9]{6}"
@@ -78,6 +80,7 @@
         </div>
 
         <button
+          v-if="loginTicket"
           type="submit"
           class="btn-auth-action"
           :disabled="loading"
@@ -119,15 +122,23 @@ export default {
       error: null
     };
   },
+  computed: {
+    loginTicket() {
+      const ticket = this.$route.query?.login;
+      return typeof ticket === 'string' ? ticket : '';
+    }
+  },
   methods: {
     async handleVerifyOTP() {
+      if (!this.loginTicket || this.loading) return;
       this.error = null;
       this.loading = true;
       try {
-        await this.authStore.verifyOTP('', this.otpCode);
+        await this.authStore.verifyOTP(this.loginTicket, this.otpCode);
         this.$router.push('/');
       } catch (err) {
-        this.error = err.response?.data?.error || 'Tasdiqlash kodi noto\'g\'ri yoki muddati o\'tgan.';
+        const error = err.response?.data?.error;
+        this.error = (typeof error === 'string' ? error : error?.[0]) || 'Tasdiqlash kodi noto\'g\'ri yoki muddati o\'tgan.';
       } finally {
         this.loading = false;
       }

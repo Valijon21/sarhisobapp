@@ -4,6 +4,7 @@ from rest_framework import permissions, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from common.pagination import OptionalPageNumberPagination
 from reminders.models import Reminder, ReminderStatus
 from reminders.serializers import ReminderSerializer
 from reminders.services import snooze_reminder, trigger_reminder_occurrence
@@ -29,8 +30,7 @@ class ReminderListCreateView(APIView):
         if task_filter:
             queryset = queryset.filter(task_id=task_filter)
 
-        serializer = ReminderSerializer(queryset, many=True, context={"request": request})
-        return Response(serializer.data, status=status.HTTP_200_OK)
+        return OptionalPageNumberPagination().list_response(queryset, request, ReminderSerializer)
 
 
     def post(self, request):

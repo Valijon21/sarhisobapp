@@ -18,10 +18,11 @@ class AIProviderBase:
 class GeminiProvider(AIProviderBase):
     def __init__(self, api_key):
         self.api_key = api_key
-        self.url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={self.api_key}"
+        model = settings.GEMINI_MODEL
+        self.url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
     def generate(self, prompt, system_instruction=None) -> str:
-        headers = {"Content-Type": "application/json"}
+        headers = {"Content-Type": "application/json", "x-goog-api-key": self.api_key}
         payload = {"contents": [{"parts": [{"text": prompt}]}]}
         if system_instruction:
             payload["systemInstruction"] = {"parts": [{"text": system_instruction}]}
@@ -38,7 +39,7 @@ class GeminiProvider(AIProviderBase):
             return text
         except Exception as e:
             logger.error(f"Gemini API request failed: {e}")
-            raise e
+            raise
 
 
 class DeepSeekProvider(AIProviderBase):

@@ -1,11 +1,15 @@
 import uuid
+from urllib.parse import parse_qs, urlsplit
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.core.cache import cache
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework import status
-from rest_framework.test import APITestCase
+from rest_framework.test import APIClient, APITestCase
+from common.telegram import get_otp_reply_markup
 
 User = get_user_model()
 
@@ -34,6 +38,12 @@ class UserModelTests(TestCase):
 class PasswordlessAuthenticationTests(APITestCase):
     def setUp(self):
         from accounts.models import TelegramChat
+
+        cache.delete("otp_ip_attempts:127.0.0.1")
+        self.addCleanup(cache.delete, "otp_ip_attempts:127.0.0.1")
+        dispatcher = patch("accounts.views.send_telegram_otp", return_value=True)
+        dispatcher.start()
+        self.addCleanup(dispatcher.stop)
 
         # Seed TelegramChat mapping for test cases
         TelegramChat.objects.get_or_create(username="valisher_tg", defaults={"chat_id": "123456789"})
@@ -106,6 +116,71 @@ class PasswordlessAuthenticationTests(APITestCase):
         self.assertTrue(user.is_active)
         self.assertIsNone(user.profile.otp_code)
 
+    def test_verify_otp_without_telegram_handle_is_rejected(self):
+        self.client.post(self.register_url, self.register_data, format="json")
+        user = User.objects.get(username="valisher_tg")
+        otp_code = user.profile.otp_code
+
+        verify_data = {"otp_code": otp_code}
+        response = self.client.post(self.verify_url, verify_data, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(User.objects.get(pk=user.pk).is_active)
+
+    @override_settings(FRONTEND_LOGIN_URL="https://sarhisob.example/login")
+    def test_bot_login_button_allows_code_without_typing_handle(self):
+        self.client.post(self.register_url, self.register_data, format="json")
+        user = User.objects.get(username="valisher_tg")
+        markup = get_otp_reply_markup(telegram_handle=user.profile.telegram_handle)
+        button = markup["inline_keyboard"][0][0]
+        ticket = parse_qs(urlsplit(button["url"]).query)["login"][0]
+        payload = {"login_ticket": ticket, "otp_code": user.profile.otp_code}
+        invalid = self.client.post(self.verify_url, {**payload, "login_ticket": ticket + "x"}, format="json")
+        self.assertEqual(invalid.status_code, status.HTTP_400_BAD_REQUEST)
+        result = self.client.post(self.verify_url, payload, format="json")
+        self.assertEqual(result.status_code, status.HTTP_200_OK)
+        self.assertEqual(result.data["user"]["id"], str(user.pk))
+
+    def test_consumed_otp_cannot_be_used_again(self):
+        self.client.post(self.register_url, self.register_data, format="json")
+        user = User.objects.get(username="valisher_tg")
+        data = {"telegram_handle": "@Valisher_Tg", "otp_code": user.profile.otp_code}
+        self.assertEqual(self.client.post(self.verify_url, data, format="json").status_code, status.HTTP_200_OK)
+        self.assertEqual(self.client.post(self.verify_url, data, format="json").status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(user.sessions.count(), 1)
+
+    def test_revoking_rotated_session_invalidates_both_tokens(self):
+        self.client.post(self.register_url, self.register_data, format="json")
+        user = User.objects.get(username="valisher_tg")
+        login = self.client.post(
+            self.verify_url, {"telegram_handle": "valisher_tg", "otp_code": user.profile.otp_code}, format="json"
+        )
+        refresh_url = reverse("token_refresh")
+        rotated = self.client.post(refresh_url, {"refresh": login.data["refresh"]}, format="json")
+        self.assertEqual(rotated.status_code, status.HTTP_200_OK)
+
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {rotated.data['access']}")
+        revoked = self.client.post(reverse("session_revoke"), {"session_id": str(user.sessions.get().pk)}, format="json")
+        self.assertEqual(revoked.status_code, status.HTTP_200_OK)
+        self.assertEqual(self.client.get(self.profile_url).status_code, status.HTTP_401_UNAUTHORIZED)
+        rejected = self.client.post(refresh_url, {"refresh": rotated.data["refresh"]}, format="json")
+        self.assertEqual(rejected.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_cookie_mutations_and_refresh_require_csrf(self):
+        self.client.post(self.register_url, self.register_data, format="json")
+        user = User.objects.get(username="valisher_tg")
+        login = self.client.post(
+            self.verify_url, {"telegram_handle": "valisher_tg", "otp_code": user.profile.otp_code}, format="json"
+        )
+        browser = APIClient(enforce_csrf_checks=True)
+        browser.cookies.update(login.cookies)
+        refresh_url = reverse("token_refresh")
+        self.assertEqual(browser.patch(self.profile_url, {"first_name": "New"}).status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(browser.post(refresh_url).status_code, status.HTTP_403_FORBIDDEN)
+        csrf = browser.get(reverse("csrf_token")).data["csrfToken"]
+        self.assertEqual(browser.post(refresh_url, HTTP_X_CSRFTOKEN=csrf).status_code, status.HTTP_200_OK)
+        updated = browser.patch(self.profile_url, {"first_name": "New"}, format="json", HTTP_X_CSRFTOKEN=csrf)
+        self.assertEqual(updated.status_code, status.HTTP_200_OK)
+
     def test_login_request_otp_success(self):
         # Register and verify user to make them active
         self.client.post(self.register_url, self.register_data, format="json")
@@ -117,7 +192,7 @@ class PasswordlessAuthenticationTests(APITestCase):
         user.profile.otp_code = None
         user.profile.save()
 
-        login_data = {"telegram_handle": "valisher_tg"}
+        login_data = {"telegram_handle": "@Valisher_Tg"}
         response = self.client.post(self.login_url, login_data, format="json")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data["telegram_handle"], "valisher_tg")
@@ -126,6 +201,13 @@ class PasswordlessAuthenticationTests(APITestCase):
         user.profile.refresh_from_db()
         self.assertIsNotNone(user.profile.otp_code)
         self.assertIsNotNone(user.profile.otp_expiry)
+
+    def test_failed_telegram_dispatch_does_not_leave_a_valid_otp(self):
+        self.client.post(self.register_url, self.register_data, format="json")
+        with patch("accounts.views.send_telegram_otp", return_value=False):
+            response = self.client.post(self.login_url, {"telegram_handle": "valisher_tg"}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_502_BAD_GATEWAY)
+        self.assertIsNone(User.objects.get(username="valisher_tg").profile.otp_code)
 
     def test_login_request_otp_unregistered_telegram_handle_fails(self):
         login_data = {"telegram_handle": "unregistered_tg"}
@@ -407,7 +489,7 @@ class PasswordlessAuthenticationTests(APITestCase):
         # Check if database has recorded UserSession correctly
         self.assertTrue(UserSession.objects.filter(user=user).exists())
         session = UserSession.objects.get(user=user)
-        self.assertEqual(session.ip_address, "192.168.1.1")
+        self.assertEqual(session.ip_address, "127.0.0.1")
         self.assertEqual(session.user_agent, "TestBrowser/1.0")
         self.assertTrue(session.is_active)
 
@@ -427,7 +509,7 @@ class PasswordlessAuthenticationTests(APITestCase):
         response = self.client.get(session_url)
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(len(response.data), 1)
-        self.assertEqual(response.data[0]["ip_address"], "192.168.1.10")
+        self.assertEqual(response.data[0]["ip_address"], "127.0.0.1")
         self.assertEqual(response.data[0]["user_agent"], "Device-1")
         self.assertTrue(response.data[0]["is_current"])
 

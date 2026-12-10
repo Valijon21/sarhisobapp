@@ -1,303 +1,312 @@
 <template>
   <div class="settings-container">
-      <!-- Loading indicator -->
-      <div
-        v-if="loading"
-        class="loading-state"
-      >
-        <SkeletonCard :rows="4" />
+    <!-- Loading indicator -->
+    <div
+      v-if="loading"
+      class="loading-state"
+    >
+      <SkeletonCard :rows="4" />
+    </div>
+
+    <div
+      v-else
+      class="settings-content"
+    >
+      <!-- Settings tabs header -->
+      <div class="settings-tabs">
+        <button
+          :class="['tab-btn', { active: activeTab === 'profile' }]"
+          @click="activeTab = 'profile'"
+        >
+          Profil sozlamalari
+        </button>
+        <button
+          :class="['tab-btn', { active: activeTab === 'notifications' }]"
+          @click="activeTab = 'notifications'"
+        >
+          Bildirishnomalar
+        </button>
+        <button
+          :class="['tab-btn', { active: activeTab === 'sessions' }]"
+          @click="activeTab = 'sessions'"
+        >
+          Faol seanslar
+        </button>
       </div>
 
+      <!-- TAB 1: Profile Settings -->
       <div
-        v-else
-        class="settings-content"
+        v-if="activeTab === 'profile'"
+        class="tab-panel"
       >
-        <!-- Settings tabs header -->
-        <div class="settings-tabs">
-          <button
-            :class="['tab-btn', { active: activeTab === 'profile' }]"
-            @click="activeTab = 'profile'"
-          >
-            Profil sozlamalari
-          </button>
-          <button
-            :class="['tab-btn', { active: activeTab === 'notifications' }]"
-            @click="activeTab = 'notifications'"
-          >
-            Bildirishnomalar
-          </button>
-          <button
-            :class="['tab-btn', { active: activeTab === 'sessions' }]"
-            @click="activeTab = 'sessions'"
-          >
-            Faol seanslar
-          </button>
-        </div>
-
-        <!-- TAB 1: Profile Settings -->
-        <div
-          v-if="activeTab === 'profile'"
-          class="tab-panel"
+        <form
+          class="settings-form"
+          @submit.prevent="saveProfile"
         >
-          <form
-            class="settings-form"
-            @submit.prevent="saveProfile"
-          >
-            <h3 class="panel-title">
-              Profil ma'lumotlari
-            </h3>
+          <h3 class="panel-title">
+            Profil ma'lumotlari
+          </h3>
             
-            <div class="form-group grid-2">
-              <div>
-                <label>Ism</label>
-                <input
-                  v-model="profile.first_name"
-                  type="text"
-                  placeholder="Ismingiz..."
-                  class="form-input"
-                >
-              </div>
-              <div>
-                <label>Familiya</label>
-                <input
-                  v-model="profile.last_name"
-                  type="text"
-                  placeholder="Familiyangiz..."
-                  class="form-input"
-                >
-              </div>
-            </div>
-
-            <div class="form-group">
-              <label>Telegram taxallusi (Username)</label>
+          <div class="form-group grid-2">
+            <div>
+              <label>Ism</label>
               <input
-                v-model="profile.telegram_handle"
+                v-model="profile.first_name"
                 type="text"
-                placeholder="Telegram @handle..."
+                placeholder="Ismingiz..."
                 class="form-input"
               >
             </div>
-
-            <div class="form-group">
-              <label>Elektron pochta (Faqat ko'rish uchun)</label>
+            <div>
+              <label>Familiya</label>
               <input
-                type="email"
-                :value="profile.email"
-                disabled
-                class="form-input disabled-input"
-              >
-            </div>
-
-            <div class="form-group">
-              <label>Telegram ID (Faqat ko'rish uchun)</label>
-              <input
+                v-model="profile.last_name"
                 type="text"
-                :value="profile.telegram_chat_id || 'Ulanmagan'"
-                disabled
-                class="form-input disabled-input"
+                placeholder="Familiyangiz..."
+                class="form-input"
               >
             </div>
+          </div>
 
-            <button
-              type="submit"
-              class="btn btn-primary"
-              :disabled="saving"
+          <div class="form-group">
+            <label>Telegram taxallusi (Username)</label>
+            <input
+              v-model="profile.telegram_handle"
+              type="text"
+              placeholder="Telegram @handle..."
+              class="form-input"
             >
-              {{ saving ? 'Saqlanmoqda...' : 'Profilni saqlash' }}
-            </button>
-          </form>
-        </div>
+          </div>
 
-        <!-- TAB 2: Notifications & System -->
-        <div
-          v-if="activeTab === 'notifications'"
-          class="tab-panel"
-        >
-          <form
-            class="settings-form"
-            @submit.prevent="saveNotifications"
+          <div class="form-group">
+            <label>Elektron pochta (Faqat ko'rish uchun)</label>
+            <input
+              type="email"
+              :value="profile.email"
+              disabled
+              class="form-input disabled-input"
+            >
+          </div>
+
+          <div class="form-group">
+            <label>Telegram ID (Faqat ko'rish uchun)</label>
+            <input
+              type="text"
+              :value="profile.telegram_chat_id || 'Ulanmagan'"
+              disabled
+              class="form-input disabled-input"
+            >
+          </div>
+
+          <button
+            type="submit"
+            class="btn btn-primary"
+            :disabled="saving"
           >
-            <h3 class="panel-title">
-              Tizim va bildirishnomalar
-            </h3>
+            {{ saving ? 'Saqlanmoqda...' : 'Profilni saqlash' }}
+          </button>
+        </form>
+      </div>
 
-            <div class="form-group">
-              <label>Vaqt mintaqasi (Timezone)</label>
-              <select
-                v-model="profile.timezone"
-                class="form-select"
-              >
-                <option value="Asia/Tashkent">
-                  Asia/Tashkent (Toshkent vaqti)
-                </option>
-                <option value="UTC">
-                  UTC (Universal vaqt)
-                </option>
-                <option value="Europe/London">
-                  Europe/London (London vaqti)
-                </option>
-                <option value="Europe/Moscow">
-                  Europe/Moscow (Moskva vaqti)
-                </option>
-                <option value="America/New_York">
-                  America/New_York (Nyu-York vaqti)
-                </option>
-                <option value="Asia/Tokyo">
-                  Asia/Tokyo (Tokio vaqti)
-                </option>
-              </select>
-              <p class="field-help">
-                Agar ro'yxatda bo'lmasa, IANA stringni qo'lda kiritishingiz mumkin:
-              </p>
-              <input
-                v-model="profile.timezone"
-                type="text"
-                placeholder="Masalan: Asia/Tashkent"
-                class="form-input mt-2"
-              >
-            </div>
-
-            <div class="form-group checkboxes-group">
-              <label class="group-label">Habarnomalar yuborish kanallari</label>
-              
-              <label class="toggle-switch-wrapper">
-                <span>Telegram orqali (Bot eslatmalari)</span>
-                <span class="toggle-switch">
-                  <input
-                    v-model="profile.telegram_notifications"
-                    type="checkbox"
-                  >
-                  <span class="toggle-slider" />
-                </span>
-              </label>
-
-              <label class="toggle-switch-wrapper">
-                <span>Email orqali (Pochta xabarlari)</span>
-                <span class="toggle-switch">
-                  <input
-                    v-model="profile.email_notifications"
-                    type="checkbox"
-                  >
-                  <span class="toggle-slider" />
-                </span>
-              </label>
-
-              <label class="toggle-switch-wrapper">
-                <span>Dastur ichida (Tizim bildirishnomalari)</span>
-                <span class="toggle-switch">
-                  <input
-                    v-model="profile.in_app_notifications"
-                    type="checkbox"
-                  >
-                  <span class="toggle-slider" />
-                </span>
-              </label>
-
-              <label class="toggle-switch-wrapper">
-                <span>Brauzer push (Browser notification)</span>
-                <span class="toggle-switch">
-                  <input
-                    v-model="profile.browser_notifications"
-                    type="checkbox"
-                  >
-                  <span class="toggle-slider" />
-                </span>
-              </label>
-            </div>
-
-            <button
-              type="submit"
-              class="btn btn-primary"
-              :disabled="saving"
-            >
-              {{ saving ? 'Saqlanmoqda...' : 'Sozlamalarni saqlash' }}
-            </button>
-          </form>
-        </div>
-
-        <!-- TAB 3: Active Sessions -->
-        <div
-          v-if="activeTab === 'sessions'"
-          class="tab-panel"
+      <!-- TAB 2: Notifications & System -->
+      <div
+        v-if="activeTab === 'notifications'"
+        class="tab-panel"
+      >
+        <form
+          class="settings-form"
+          @submit.prevent="saveNotifications"
         >
           <h3 class="panel-title">
-            Faol qurilmalar va tizim seanslari
+            Tizim va bildirishnomalar
           </h3>
-          <p class="panel-subtitle">
-            Sizning profilingizga ulangan faol brauzer va seanslar ro'yxati.
-          </p>
 
-          <div class="sessions-list">
-            <div
-              v-for="session in sessions"
-              :key="session.id"
-              :class="['session-card', { current: session.is_current }]"
+          <div class="form-group">
+            <label>Vaqt mintaqasi (Timezone)</label>
+            <select
+              v-model="profile.timezone"
+              class="form-select"
             >
-              <div class="session-info">
-                <div class="session-meta">
-                  <span class="device-name">{{ getDeviceName(session.user_agent) }}</span>
-                  <span
-                    v-if="session.is_current"
-                    class="badge"
-                  >Joriy seans</span>
-                </div>
-                <span class="session-ip">IP: {{ session.ip_address }}</span>
-                <span class="session-date">Faollik: {{ formatTime(session.last_activity) }}</span>
+              <option value="Asia/Tashkent">
+                Asia/Tashkent (Toshkent vaqti)
+              </option>
+              <option value="UTC">
+                UTC (Universal vaqt)
+              </option>
+              <option value="Europe/London">
+                Europe/London (London vaqti)
+              </option>
+              <option value="Europe/Moscow">
+                Europe/Moscow (Moskva vaqti)
+              </option>
+              <option value="America/New_York">
+                America/New_York (Nyu-York vaqti)
+              </option>
+              <option value="Asia/Tokyo">
+                Asia/Tokyo (Tokio vaqti)
+              </option>
+            </select>
+            <p class="field-help">
+              Agar ro'yxatda bo'lmasa, IANA stringni qo'lda kiritishingiz mumkin:
+            </p>
+            <input
+              v-model="profile.timezone"
+              type="text"
+              placeholder="Masalan: Asia/Tashkent"
+              class="form-input mt-2"
+            >
+          </div>
+
+          <div class="form-group checkboxes-group">
+            <label class="group-label">Habarnomalar yuborish kanallari</label>
+              
+            <label class="toggle-switch-wrapper">
+              <span>Telegram orqali (Bot eslatmalari)</span>
+              <span class="toggle-switch">
+                <input
+                  v-model="profile.telegram_notifications"
+                  type="checkbox"
+                >
+                <span class="toggle-slider" />
+              </span>
+            </label>
+
+            <label class="toggle-switch-wrapper">
+              <span>Email orqali (Pochta xabarlari)</span>
+              <span class="toggle-switch">
+                <input
+                  v-model="profile.email_notifications"
+                  type="checkbox"
+                >
+                <span class="toggle-slider" />
+              </span>
+            </label>
+
+            <label class="toggle-switch-wrapper">
+              <span>Dastur ichida (Tizim bildirishnomalari)</span>
+              <span class="toggle-switch">
+                <input
+                  v-model="profile.in_app_notifications"
+                  type="checkbox"
+                >
+                <span class="toggle-slider" />
+              </span>
+            </label>
+
+            <label class="toggle-switch-wrapper">
+              <span>Brauzer push (Browser notification)</span>
+              <span class="toggle-switch">
+                <input
+                  v-model="profile.browser_notifications"
+                  type="checkbox"
+                >
+                <span class="toggle-slider" />
+              </span>
+            </label>
+            <button
+              v-if="profile.browser_notifications"
+              type="button"
+              class="btn btn-primary"
+              :disabled="saving"
+              @click="enableBrowserPush"
+            >
+              Bu brauzerda pushni yoqish
+            </button>
+          </div>
+
+          <button
+            type="submit"
+            class="btn btn-primary"
+            :disabled="saving"
+          >
+            {{ saving ? 'Saqlanmoqda...' : 'Sozlamalarni saqlash' }}
+          </button>
+        </form>
+      </div>
+
+      <!-- TAB 3: Active Sessions -->
+      <div
+        v-if="activeTab === 'sessions'"
+        class="tab-panel"
+      >
+        <h3 class="panel-title">
+          Faol qurilmalar va tizim seanslari
+        </h3>
+        <p class="panel-subtitle">
+          Sizning profilingizga ulangan faol brauzer va seanslar ro'yxati.
+        </p>
+
+        <div class="sessions-list">
+          <div
+            v-for="session in sessions"
+            :key="session.id"
+            :class="['session-card', { current: session.is_current }]"
+          >
+            <div class="session-info">
+              <div class="session-meta">
+                <span class="device-name">{{ getDeviceName(session.user_agent) }}</span>
+                <span
+                  v-if="session.is_current"
+                  class="badge"
+                >Joriy seans</span>
               </div>
-              <button
-                v-if="!session.is_current"
-                class="btn btn-secondary btn-sm revoke-btn"
-                @click="revokeSession(session.id)"
-              >
-                Tugatish
-              </button>
+              <span class="session-ip">IP: {{ session.ip_address }}</span>
+              <span class="session-date">Faollik: {{ formatTime(session.last_activity) }}</span>
             </div>
+            <button
+              v-if="!session.is_current"
+              class="btn btn-secondary btn-sm revoke-btn"
+              @click="revokeSession(session.id)"
+            >
+              Tugatish
+            </button>
           </div>
         </div>
       </div>
-      <Teleport to="body">
+    </div>
+    <Teleport to="body">
+      <div
+        v-if="showRevokeConfirm"
+        class="custom-modal-overlay"
+        @click="cancelRevoke"
+      >
         <div
-          v-if="showRevokeConfirm"
-          class="custom-modal-overlay"
-          @click="cancelRevoke"
+          class="custom-modal-card"
+          @click.stop
         >
-          <div
-            class="custom-modal-card"
-            @click.stop
-          >
-            <div class="custom-modal-icon">
-              🔑
-            </div>
+          <div class="custom-modal-icon">
+            🔑
+          </div>
 
-            <h3 class="custom-modal-title">
-              Seansni tugatish
-            </h3>
+          <h3 class="custom-modal-title">
+            Seansni tugatish
+          </h3>
 
-            <p class="custom-modal-text">
-              Ushbu qurilma seansini tizimdan chiqarmoqchimisiz?
-            </p>
+          <p class="custom-modal-text">
+            Ushbu qurilma seansini tizimdan chiqarmoqchimisiz?
+          </p>
 
-            <div class="custom-modal-actions">
-              <button
-                type="button"
-                class="btn btn-secondary"
-                @click="cancelRevoke"
-              >
-                Bekor qilish
-              </button>
+          <div class="custom-modal-actions">
+            <button
+              type="button"
+              class="btn btn-secondary"
+              @click="cancelRevoke"
+            >
+              Bekor qilish
+            </button>
 
-              <button
-                type="button"
-                class="btn btn-primary"
-                @click="confirmRevokeSession"
-              >
-                Tugatish
-              </button>
-            </div>
+            <button
+              type="button"
+              class="btn btn-primary"
+              @click="confirmRevokeSession"
+            >
+              Tugatish
+            </button>
           </div>
         </div>
-      </Teleport>
-    </div>
+      </div>
+    </Teleport>
+  </div>
 </template>
 
 <script>
@@ -336,6 +345,42 @@ export default {
     this.fetchData()
   },
   methods: {
+    async enableBrowserPush() {
+      const toast = useToast()
+      if (!navigator.serviceWorker || !window.PushManager || !window.Notification) {
+        toast.error('Bu brauzer push xabarlarini qo‘llamaydi.')
+        return
+      }
+      this.saving = true
+      try {
+        if (await Notification.requestPermission() !== 'granted') {
+          toast.error('Brauzer bildirishnomalariga ruxsat berilmadi.')
+          return
+        }
+        const endpoint = '/api/v1/notifications/browser-push/'
+        const { data } = await axios.get(endpoint)
+        if (!data.public_key) {
+          toast.error('Serverda brauzer push xizmati sozlanmagan.')
+          return
+        }
+        await navigator.serviceWorker.register(`${import.meta.env.BASE_URL}push-worker.js`)
+        const registration = await navigator.serviceWorker.ready
+        let subscription = await registration.pushManager.getSubscription()
+        if (!subscription) {
+          const key = data.public_key.replace(/-/g, '+').replace(/_/g, '/')
+          const applicationServerKey = Uint8Array.from(atob(key.padEnd(Math.ceil(key.length / 4) * 4, '=')), ch => ch.charCodeAt(0))
+          subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey })
+        }
+        await axios.post(endpoint, subscription.toJSON())
+        await axios.patch('/api/auth/profile/', { browser_notifications: true })
+        toast.success('Bu brauzer uchun push yoqildi.')
+      } catch (err) {
+        console.error('Browser push setup failed:', err)
+        toast.error('Brauzer pushni yoqib bo‘lmadi.')
+      } finally {
+        this.saving = false
+      }
+    },
     async fetchData() {
       this.loading = true
       try {
@@ -379,8 +424,8 @@ export default {
         // no headers
         const payload = {
           timezone: this.profile.timezone,
-          telegram_notifications: this.profile.telegram_notifications,
           email_notifications: this.profile.email_notifications,
+          telegram_notifications: this.profile.telegram_notifications,
           in_app_notifications: this.profile.in_app_notifications,
           browser_notifications: this.profile.browser_notifications
         }

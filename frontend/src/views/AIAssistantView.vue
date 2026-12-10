@@ -1,5 +1,5 @@
 <template>
-  <div class="ai-assistant-view">
+  <div class="ai-assistant-view app-page-body" data-accent="pink">
     <!-- AI Web Container -->
     <div class="ai-container">
       <div class="chat-workspace card-glass">
@@ -46,7 +46,16 @@
             >
               <span class="ai-icon">🤖</span>
               <h2>Salom! Men Sarhisob AI yordamchisiman.</h2>
-              <p>Menga tabiiy tilda eslatma va vazifalar qo'shish haqida yozishingiz mumkin.</p>
+              <p class="welcome-desc">Menga tabiiy tilda eslatma va vazifalar qo'shish haqida yozishingiz mumkin.</p>
+              
+              <!-- Primary Onboarding Voice CTA -->
+              <button
+                class="btn btn-primary btn-lg welcome-cta"
+                @click="startSpeechRecording"
+              >
+                🎙️ Ovozli buyruq yuborish
+              </button>
+
               <div class="suggestions">
                 <button
                   v-for="sugg in suggestions"
@@ -490,20 +499,20 @@ export default {
       this.sendMessage()
     },
     async confirmAction(action) {
+      if (this.loadingResponse) return
       this.loadingResponse = true
-      this.pendingConfirmation = false
-
-      if (this.messages.length > 0) {
-        this.messages[this.messages.length - 1].pending_action = null
-      }
+      const message = this.messages[this.messages.length - 1]
+      const conversationId = this.currentConversationId
 
       try {
         const res = await axios.post('/api/v1/ai/confirm/', {
-          conversation_id: this.currentConversationId,
-          intent: action.intent,
-          entities: action.entities
+          conversation_id: conversationId,
+          proposal_id: action.id
         })
 
+        if (this.currentConversationId !== conversationId) return
+        if (message) message.pending_action = null
+        this.pendingConfirmation = false
         this.messages.push({
           sender: 'assistant',
           text: res.data.reply,
@@ -511,11 +520,12 @@ export default {
         })
       } catch (err) {
         console.error('Confirmation error:', err)
-        this.messages.push({
-          sender: 'assistant',
-          text: 'Amalni tasdiqlashda xato yuz berdi.',
-          timestamp: new Date()
-        })
+        if (this.currentConversationId !== conversationId) return
+        if ([400, 404, 410].includes(err.response?.status)) {
+          if (message) message.pending_action = null
+          this.pendingConfirmation = false
+        }
+        useToast().error('Amalni tasdiqlashda xato yuz berdi.')
       } finally {
         this.loadingResponse = false
         this.scrollToBottom()
@@ -801,32 +811,25 @@ export default {
 
 <style scoped>
 /* Main Container Workspace */
-.ai-main-container {
-  flex: 1;
+.ai-assistant-view {
   display: flex;
   justify-content: center;
-  padding: 1.5rem 2.0rem;
-  box-sizing: border-box;
-  width: 100%;
-  max-width: 1200px;
-  margin: 0 auto;
 }
 
 .chat-workspace {
   width: 100%;
-  max-width: 1200px;
   height: calc(100vh - 160px);
   display: flex;
   flex-direction: row;
   overflow: hidden;
+  box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.4), 0 8px 10px -6px rgba(0, 0, 0, 0.4);
 }
 
 .card-glass {
-  background: rgba(255, 255, 255, 0.03);
+  background: rgba(255, 255, 255, 0.02);
   backdrop-filter: blur(20px);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.04);
   border-radius: 20px;
-  box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
 }
 
 /* Sidebar Styling */
@@ -843,7 +846,7 @@ export default {
 
 .btn-new-chat {
   background: rgba(255, 255, 255, 0.04);
-  border: 1px dashed rgba(255, 255, 255, 0.2);
+  border: 1px dashed rgba(255, 255, 255, 0.15);
   color: #fff;
   border-radius: 12px;
   padding: 0.75rem;
@@ -851,13 +854,13 @@ export default {
   cursor: pointer;
   width: 100%;
   text-align: center;
-  transition: all 0.25s ease;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
   font-family: inherit;
 }
 
 .btn-new-chat:hover {
-  background: rgba(99, 102, 241, 0.12);
-  border-color: #6366f1;
+  background: var(--color-accent-glow);
+  border-color: var(--color-accent);
 }
 
 .conversations-list {
@@ -885,20 +888,22 @@ export default {
   padding: 0.75rem 1rem;
   border-radius: 10px;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background-color 0.2s ease, color 0.2s ease;
   color: #cbd5e1;
+  font-weight: 400;
   font-size: 0.9rem;
   position: relative;
 }
 
 .conversation-item:hover, .conversation-item.active {
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(255, 255, 255, 0.03);
   color: #fff;
 }
 
 .conversation-item.active {
-  background: rgba(99, 102, 241, 0.15) !important;
-  border-left: 3px solid #6366f1;
+  background: var(--color-accent-glow) !important;
+  border-left: 3px solid var(--color-accent);
+  font-weight: 600;
 }
 
 .chat-icon {
@@ -966,6 +971,7 @@ export default {
   height: 100%;
   text-align: center;
   color: #94a3b8;
+  padding: 1.5rem;
 }
 
 .ai-icon {
@@ -974,17 +980,22 @@ export default {
 }
 
 .welcome-message h2 {
-  font-size: 1.6rem;
+  font-size: clamp(1.4rem, 2vw + 0.8rem, 1.8rem);
   font-weight: 700;
   color: #fff;
-  margin: 0 0 0.5rem 0;
+  margin: 0 0 0.75rem 0;
 }
 
-.welcome-message p {
-  font-size: 1rem;
-  max-width: 400px;
-  line-height: 1.5;
-  margin: 0 0 2rem 0;
+.welcome-desc {
+  font-size: clamp(0.9rem, 0.5vw + 0.7rem, 1.05rem);
+  max-width: 50ch;
+  line-height: 1.6;
+  margin: 0 0 1.5rem 0;
+}
+
+.welcome-cta {
+  margin-bottom: 2.5rem;
+  box-shadow: 0 10px 15px -3px var(--color-accent-glow), 0 4px 6px -4px var(--color-accent-glow);
 }
 
 .suggestions {
@@ -996,8 +1007,8 @@ export default {
 }
 
 .suggestion-pill {
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 255, 255, 0.05);
   border-radius: 12px;
   padding: 0.75rem 1rem;
   color: #cbd5e1;
@@ -1006,12 +1017,12 @@ export default {
   outline: none;
   font-size: 0.92rem;
   font-family: inherit;
-  transition: all 0.25s ease;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
 }
 
 .suggestion-pill:hover {
-  background: rgba(99, 102, 241, 0.1);
-  border-color: #6366f1;
+  background: var(--color-accent-glow);
+  border-color: var(--color-accent);
   color: #fff;
   transform: translateY(-1px);
 }
@@ -1041,18 +1052,18 @@ export default {
   padding: 1.25rem;
   border-radius: 16px;
   position: relative;
-  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.15);
+  box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.3), 0 4px 6px -4px rgba(0, 0, 0, 0.3);
 }
 
 .message-bubble-wrapper.user .bubble {
-  background: linear-gradient(135deg, #4f46e5 0%, #6366f1 100%);
+  background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-accent) 100%);
   color: #fff;
   border-bottom-right-radius: 4px;
 }
 
 .message-bubble-wrapper.assistant .bubble {
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.03);
+  border: none;
   color: #f1f3f9;
   border-top-left-radius: 4px;
 }
@@ -1062,8 +1073,7 @@ export default {
   justify-content: space-between;
   align-items: center;
   margin-bottom: 0.5rem;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-  padding-bottom: 0.35rem;
+  padding-bottom: 0.25rem;
   gap: 1.5rem;
 }
 
@@ -1074,8 +1084,8 @@ export default {
 }
 
 .btn-tts {
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
   color: #cbd5e1;
   padding: 0.25rem 0.5rem;
   font-size: 0.78rem;
@@ -1083,20 +1093,21 @@ export default {
   cursor: pointer;
   outline: none;
   font-family: inherit;
-  transition: all 0.2s;
+  transition: background-color 0.2s, border-color 0.2s, color 0.2s;
 }
 
 .btn-tts:hover {
-  background: rgba(99, 102, 241, 0.2);
-  border-color: #6366f1;
+  background: var(--color-accent-glow);
+  border-color: var(--color-accent);
   color: white;
 }
 
 .bubble-text {
-  font-size: 1rem;
-  line-height: 1.5;
+  font-size: clamp(0.92rem, 0.4vw + 0.8rem, 1.05rem);
+  line-height: 1.6;
   margin: 0;
   white-space: pre-wrap;
+  max-width: 65ch;
 }
 
 .bubble-time {
@@ -1198,14 +1209,14 @@ export default {
 
 .btn-cancel {
   background: transparent;
-  border: 1px solid rgba(255, 255, 255, 0.15);
+  border: 1px solid rgba(255, 255, 255, 0.1);
   color: #cbd5e1;
   font-size: 0.85rem;
   font-weight: 500;
   padding: 0.5rem 1rem;
   border-radius: 6px;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: background-color 0.2s, border-color 0.2s, color 0.2s;
 }
 
 .btn-cancel:hover {
@@ -1225,19 +1236,19 @@ export default {
 
 .input-chat {
   flex: 1;
-  background: rgba(0, 0, 0, 0.25);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(0, 0, 0, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 12px;
   padding: 1rem;
   color: #f1f3f9;
   font-size: 1rem;
   outline: none;
-  transition: all 0.3s ease;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .input-chat:focus {
-  border-color: #6366f1;
-  box-shadow: 0 0 10px rgba(99, 102, 241, 0.15);
+  border-color: var(--color-accent);
+  box-shadow: 0 0 10px var(--color-accent-glow);
 }
 
 .input-chat:disabled {
@@ -1247,19 +1258,19 @@ export default {
 }
 
 .btn-send {
-  background: linear-gradient(135deg, #2dd4bf 0%, #6366f1 100%);
+  background: linear-gradient(135deg, #2dd4bf 0%, var(--color-accent) 100%);
   color: #fff;
   border: none;
   padding: 1rem 1.75rem;
   border-radius: 12px;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.3s;
+  transition: background-color 0.2s, box-shadow 0.2s, transform 0.2s;
 }
 
 .btn-send:hover:not(:disabled) {
   transform: translateY(-1px);
-  box-shadow: 0 4px 15px rgba(99, 102, 241, 0.3);
+  box-shadow: 0 4px 15px var(--color-accent-glow);
 }
 
 .btn-send:disabled {
@@ -1272,8 +1283,8 @@ export default {
 
 /* Mic controls with warning frames animation */
 .btn-mic {
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 255, 255, 0.06);
   color: white;
   width: 48px;
   height: 48px;
@@ -1283,12 +1294,12 @@ export default {
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.25s;
+  transition: background-color 0.2s, border-color 0.2s;
 }
 
 .btn-mic:hover:not(:disabled) {
-  border-color: #6366f1;
-  background: rgba(99, 102, 241, 0.1);
+  border-color: var(--color-accent);
+  background: var(--color-accent-glow);
 }
 
 .btn-mic:disabled {
@@ -1320,8 +1331,8 @@ export default {
 }
 
 .btn-qa-pill {
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 255, 255, 0.06);
   font-family: inherit;
   font-size: 0.85rem;
   font-weight: 500;
@@ -1332,12 +1343,12 @@ export default {
   display: flex;
   align-items: center;
   gap: 0.35rem;
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: background-color 0.2s, border-color 0.2s, color 0.2s, transform 0.2s;
 }
 
 .btn-qa-pill:hover:not(:disabled) {
-  background: rgba(99, 102, 241, 0.08);
-  border-color: rgba(99, 102, 241, 0.3);
+  background: var(--color-accent-glow);
+  border-color: var(--color-accent);
   color: white;
   transform: translateY(-1px);
 }
@@ -1439,7 +1450,6 @@ export default {
   justify-content: center;
   gap: 6px;
   background: rgba(0, 0, 0, 0.25);
-  border: 1px solid rgba(99, 102, 241, 0.35);
   border-radius: 12px;
   height: 50.4px;
   box-sizing: border-box;
@@ -1449,7 +1459,7 @@ export default {
 .wave-bar {
   width: 4px;
   height: 24px;
-  background: linear-gradient(to top, #6366f1, #2dd4bf);
+  background: linear-gradient(to top, var(--color-accent), #2dd4bf);
   border-radius: 2px;
   transition: transform 0.08s ease, opacity 0.08s ease;
   transform-origin: center;
@@ -1461,7 +1471,6 @@ export default {
   align-items: center;
   gap: 0.75rem;
   padding: 0.5rem 1.5rem;
-  border-top: 1px solid rgba(255, 255, 255, 0.05);
   font-size: 0.85rem;
   color: rgba(255, 255, 255, 0.5);
 }

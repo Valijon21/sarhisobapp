@@ -132,6 +132,7 @@ REST_FRAMEWORK = {
         "user": "1000/day",
         "auth": "10/minute",
     },
+    "NUM_PROXIES": env.int("NUM_PROXIES", default=0),
     "EXCEPTION_HANDLER": "common.exceptions.global_exception_handler",
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
     "PAGE_SIZE": 50,
@@ -145,6 +146,7 @@ X_FRAME_OPTIONS = "DENY"
 # CORS Configuration
 CORS_ALLOWED_ORIGINS = env.list("CORS_ALLOWED_ORIGINS", default=["http://localhost:5173", "http://127.0.0.1:5173"])
 CORS_ALLOW_CREDENTIALS = True
+CSRF_TRUSTED_ORIGINS = env.list("CSRF_TRUSTED_ORIGINS", default=["http://localhost:3000", "http://127.0.0.1:3000"])
 
 
 # Simple JWT Settings
@@ -166,6 +168,10 @@ CELERY_ACCEPT_CONTENT = ["json"]
 CELERY_TASK_SERIALIZER = "json"
 CELERY_RESULT_SERIALIZER = "json"
 CELERY_TIMEZONE = "UTC"
+CELERY_BEAT_SCHEDULE = {
+    "process-due-reminders": {"task": "reminders.tasks.process_due_reminders", "schedule": 15.0},
+    "recover-notification-deliveries": {"task": "notifications.tasks.process_pending_deliveries", "schedule": 30.0},
+}
 CELERY_BROKER_TRANSPORT_OPTIONS = {
     "redis_default_connection_args": {
         "protocol": 2,
@@ -259,12 +265,23 @@ LOGGING = {
 # Telegram integration
 TELEGRAM_BOT_TOKEN = env("TELEGRAM_BOT_TOKEN", default=None)
 TELEGRAM_PROXY = env("TELEGRAM_PROXY", default=None)
+EMAIL_HOST = env("EMAIL_HOST", default="")
+EMAIL_PORT = env.int("EMAIL_PORT", default=587)
+EMAIL_HOST_USER = env("EMAIL_HOST_USER", default="")
+EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", default="")
+EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS", default=True)
+EMAIL_TIMEOUT = 10
+WEB_PUSH_PUBLIC_KEY = env("WEB_PUSH_PUBLIC_KEY", default="")
+WEB_PUSH_PRIVATE_KEY = env("WEB_PUSH_PRIVATE_KEY", default="")
+WEB_PUSH_SUBJECT = env("WEB_PUSH_SUBJECT", default="")
+DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="")
 FRONTEND_LOGIN_URL = env("FRONTEND_LOGIN_URL", default="https://sarhisob.uz/login")
 
 
 # Celery Eager Mode for testing
 # AI Assistant
 GEMINI_API_KEY = env("GEMINI_API_KEY", default=None)
+GEMINI_MODEL = env("GEMINI_MODEL", default="gemini-3.5-flash-lite")
 DEEPSEEK_API_KEY = env("DEEPSEEK_API_KEY", default=None)
 OPENAI_API_KEY = env("OPENAI_API_KEY", default=None)
 
@@ -291,8 +308,16 @@ CACHES = {
         "LOCATION": "esindami-local-cache",
     }
 }
+if "test" not in sys.argv:
+    if cache_url := env("CACHE_URL", default=""):
+        CACHES["default"] = {"BACKEND": "django.core.cache.backends.redis.RedisCache", "LOCATION": cache_url}
 
 # Production SSL & Security Headers (configured via env variables)
 SECURE_SSL_REDIRECT = env.bool("SECURE_SSL_REDIRECT", default=False)
+SECURE_HSTS_SECONDS = env.int("SECURE_HSTS_SECONDS", default=0)
+SECURE_HSTS_INCLUDE_SUBDOMAINS = env.bool("SECURE_HSTS_INCLUDE_SUBDOMAINS", default=False)
+SECURE_HSTS_PRELOAD = env.bool("SECURE_HSTS_PRELOAD", default=False)
 SESSION_COOKIE_SECURE = env.bool("SESSION_COOKIE_SECURE", default=False)
 CSRF_COOKIE_SECURE = env.bool("CSRF_COOKIE_SECURE", default=False)
+if env.bool("TRUST_PROXY_HTTPS", default=False):
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")

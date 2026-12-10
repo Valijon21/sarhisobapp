@@ -34,3 +34,10 @@ class AIMessage(UUIDModel):
 
     def __str__(self):
         return f"[{self.sender}] {self.text[:30]}"
+
+
+class AIActionProposal(UUIDModel):
+    conversation = models.ForeignKey(AIConversation, on_delete=models.CASCADE)
+    intent = models.CharField(max_length=40)
+    entities = models.JSONField(default=dict)
+    result = models.TextField(null=True, blank=True)

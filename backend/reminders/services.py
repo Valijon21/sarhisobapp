@@ -132,34 +132,35 @@ def trigger_reminder_occurrence(reminder: Reminder) -> Reminder | None:
     Marks the current reminder occurrence as SENT and returns the newly scheduled occurrence
     if the reminder is recurring.
     """
-    # 1. Update the current occurrence status
     reminder.status = ReminderStatus.SENT
     reminder.save()
 
-    # 2. Check for recurrence rule
+    return schedule_next_occurrence(reminder)
+
+
+def schedule_next_occurrence(reminder: Reminder) -> Reminder | None:
     if not reminder.recurrence_rule:
         return None
 
-    # 3. Calculate next remind_at time
     next_remind_at = calculate_next_occurrence(reminder.recurrence_rule, reminder.remind_at)
     if not next_remind_at:
         return None
 
-    # 4. Spawns next pending occurrence reminder
-    next_reminder = Reminder.objects.create(
-        user=reminder.user,
-        task=reminder.task,
+    return Reminder.objects.create(
+        user_id=reminder.user_id,
+        task_id=reminder.task_id,
+        calendar_event_id=reminder.calendar_event_id,
+        habit_id=reminder.habit_id,
+        audio_file_id=reminder.audio_file_id,
         title=reminder.title,
         description=reminder.description,
         remind_at=next_remind_at,
         recurrence_type=reminder.recurrence_type,
-        recurrence_rule=reminder.recurrence_rule,
+        recurrence_rule_id=reminder.recurrence_rule_id,
         pre_reminder_offset=reminder.pre_reminder_offset,
         status=ReminderStatus.PENDING,
         snooze_count=0,
     )
-
-    return next_reminder
 
 
 @transaction.atomic

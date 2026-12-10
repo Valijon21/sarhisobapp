@@ -5,7 +5,7 @@ from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APITestCase
 
-from ai_assistant.models import AIConversation, AIMessage
+from ai_assistant.models import AIActionProposal, AIConversation, AIMessage
 from reminders.models import Reminder
 from tasks.models import Task
 
@@ -61,13 +61,13 @@ class AIAssistantAPITests(APITestCase):
         self.client.force_authenticate(user=self.user1)
         remind_at = timezone.now() + datetime.timedelta(days=1)
 
+        proposal = AIActionProposal.objects.create(
+            conversation=self.conv_user1, intent="CREATE_REMINDER",
+            entities={"title": "Ertangi majlis", "remind_at": remind_at.isoformat()},
+        )
         res = self.client.post(
             "/api/v1/ai/confirm/",
-            {
-                "conversation_id": self.conv_user1.id,
-                "intent": "CREATE_REMINDER",
-                "entities": {"title": "Ertangi majlis", "remind_at": remind_at.isoformat()},
-            },
+            {"conversation_id": self.conv_user1.id, "proposal_id": proposal.pk},
             format="json",
         )
         self.assertEqual(res.status_code, status.HTTP_200_OK)
@@ -80,16 +80,15 @@ class AIAssistantAPITests(APITestCase):
     def test_confirmation_lifecycle_creates_task(self):
         self.client.force_authenticate(user=self.user1)
 
-        res = self.client.post(
-            "/api/v1/ai/confirm/",
-            {
-                "conversation_id": self.conv_user1.id,
-                "intent": "CREATE_TASK",
-                "entities": {"title": "Sut sotib olish", "priority": "HIGH"},
-            },
-            format="json",
+        proposal = AIActionProposal.objects.create(
+            conversation=self.conv_user1, intent="CREATE_TASK",
+            entities={"title": "Sut sotib olish", "priority": "HIGH"},
         )
+        payload = {"conversation_id": self.conv_user1.id, "proposal_id": proposal.pk, "entities": {"title": "Different"}}
+        res = self.client.post("/api/v1/ai/confirm/", payload, format="json")
         self.assertEqual(res.status_code, status.HTTP_200_OK)
+        replay = self.client.post("/api/v1/ai/confirm/", payload, format="json")
+        self.assertEqual(replay.data, res.data)
 
         # Verify database task created
         self.assertEqual(Task.objects.filter(user=self.user1).count(), 1)
@@ -108,6 +107,18 @@ class AIAssistantAPITests(APITestCase):
         # Should return 404 since conv_user1 is owned by User 1
         self.assertEqual(res.status_code, status.HTTP_404_NOT_FOUND)
         self.assertEqual(Task.objects.filter(user=self.user1).count(), 0)
+
+    def test_expired_proposal_does_not_create_task(self):
+        self.client.force_authenticate(user=self.user1)
+        proposal = AIActionProposal.objects.create(
+            conversation=self.conv_user1, intent="CREATE_TASK", entities={"title": "Expired"}
+        )
+        AIActionProposal.objects.filter(pk=proposal.pk).update(created_at=timezone.now() - datetime.timedelta(minutes=16))
+        response = self.client.post(
+            "/api/v1/ai/confirm/", {"conversation_id": self.conv_user1.pk, "proposal_id": proposal.pk}, format="json"
+        )
+        self.assertEqual(response.status_code, status.HTTP_410_GONE)
+        self.assertFalse(Task.objects.filter(user=self.user1).exists())
 
     def test_conversation_list_detail_lifecycle(self):
         self.client.force_authenticate(user=self.user1)

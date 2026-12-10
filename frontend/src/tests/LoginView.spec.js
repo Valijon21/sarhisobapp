@@ -31,13 +31,13 @@ vi.mock('../composables/useToast', () => {
 })
 
 describe('LoginView.vue Unit Tests', () => {
-    const mountComponent = () => {
+    const mountComponent = (query = { login: 'signed-ticket' }) => {
         return mount(LoginView, {
             global: {
                 stubs: ['router-link'],
                 mocks: {
                     $router: { push: vi.fn() },
-                    $route: { name: 'login' }
+                    $route: { name: 'login', query }
                 }
             }
         })
@@ -46,9 +46,16 @@ describe('LoginView.vue Unit Tests', () => {
     it('submits login otpCode credentials', async () => {
         const wrapper = mountComponent()
 
-        const otpInput = wrapper.find('input[type="text"]')
-        await otpInput.setValue('123456')
+        await wrapper.get('#otp-field').setValue('123456')
+        await wrapper.get('form').trigger('submit')
+        expect(wrapper.vm.authStore.verifyOTP).toHaveBeenCalledWith('signed-ticket', '123456')
+    })
 
-        expect(wrapper.vm.otpCode).toBe('123456')
+    it('requires the Telegram login link and omits the username field', () => {
+        const wrapper = mountComponent({})
+        expect(wrapper.find('#telegram-handle').exists()).toBe(false)
+        expect(wrapper.find('#otp-field').exists()).toBe(false)
+        expect(wrapper.text()).toContain('Login')
+        wrapper.unmount()
     })
 })

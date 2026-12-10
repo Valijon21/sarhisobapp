@@ -680,36 +680,18 @@ export default {
       this.confirmDelete = false;
     },
     async saveEvent() {
+      if (this.saving) return
       this.saving = true
       try {
-        const payload = { ...this.form }
+        const { has_reminder, ...payload } = this.form
+        if (payload.start_time) payload.start_time = new Date(payload.start_time).toISOString()
+        if (payload.end_time) payload.end_time = new Date(payload.end_time).toISOString()
 
         if (this.editingItem) {
           // Update
           await axios.put(`/api/v1/calendar-events/${this.editingItem.id}/`, payload)
         } else {
-          // Store
-          const response = await axios.post('/api/v1/calendar-events/', payload)
-
-          // Optionally register a Reminder trigger (TASK-066)
-          if (this.form.has_reminder) {
-            const eventId = response.data.id
-            let remindTime = new Date(payload.start_time).getTime() - 15 * 60 * 1000
-            const now = Date.now()
-            if (remindTime < now + 5000) {
-              // If the scheduled reminder time falls in the past, trigger it immediately (10 seconds from now)
-              remindTime = now + 10 * 1000
-            }
-            const remindPayload = {
-              calendar_event: eventId,
-              title: `Eslatma: ${payload.title}`,
-              description: payload.description,
-              remind_at: new Date(remindTime).toISOString(),
-              recurrence_type: 'one_time',
-              status: 'pending'
-            }
-            await axios.post('/api/v1/reminders/', remindPayload)
-          }
+          await axios.post('/api/v1/calendar-events/', { ...payload, create_reminder: has_reminder })
         }
         await this.fetchCalendarData()
         this.closeModal()

@@ -135,12 +135,6 @@ export default {
         el.setAttribute('title', binding.value)
       }
     }
-  created() {
-    if (this.authStore.isAuthenticated && !this.authStore.user) {
-      this.authStore.fetchUserProfile().catch((err) => {
-        console.error('Failed to fetch user profile on startup:', err)
-      })
-    }
   },
   data() {
     return {
@@ -182,6 +176,13 @@ export default {
       const first = (this.user.first_name || '').charAt(0).toUpperCase()
       const last = (this.user.last_name || '').charAt(0).toUpperCase()
       return (first + last) || 'U'
+    }
+  },
+  created() {
+    if (this.authStore.isAuthenticated && !this.authStore.user) {
+      this.authStore.fetchUserProfile().catch((err) => {
+        console.error('Failed to fetch user profile on startup:', err)
+      })
     }
   },
   methods: {

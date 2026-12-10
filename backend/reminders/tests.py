@@ -4,6 +4,9 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.utils import timezone
 
+from calendar_events.models import CalendarEvent
+from habits.models import Habit
+from notes.models import MediaAsset
 from reminders.models import RecurrenceType, Reminder, ReminderStatus
 from tasks.models import Task
 
@@ -378,6 +381,26 @@ class RecurringReminderAPITests(APITestCase):
         remind_at = timezone.datetime.fromisoformat(response.data["remind_at"].replace("Z", "+00:00"))
         self.assertAlmostEqual(remind_at.timestamp(), expected_remind.timestamp(), delta=1)
 
+    def test_clearing_recurrence_only_detaches_current_reminder(self):
+        self.client.force_authenticate(user=self.user)
+        rule = RecurrenceRule.objects.create(user=self.user, recurrence_type=RecurrenceType.DAILY)
+        history = Reminder.objects.create(
+            user=self.user, title="History", remind_at=timezone.now() - timedelta(days=1),
+            recurrence_rule=rule, recurrence_type=RecurrenceType.DAILY, status=ReminderStatus.SENT,
+        )
+        reminder = Reminder.objects.create(
+            user=self.user, title="Next", remind_at=timezone.now() + timedelta(hours=1),
+            recurrence_rule=rule, recurrence_type=RecurrenceType.DAILY,
+        )
+        url = reverse("reminder_detail", kwargs={"pk": reminder.pk})
+        response = self.client.patch(url, {"recurrence_rule": None}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        reminder.refresh_from_db()
+        history.refresh_from_db()
+        self.assertIsNone(reminder.recurrence_rule_id)
+        self.assertEqual(reminder.recurrence_type, RecurrenceType.ONE_TIME)
+        self.assertEqual(history.recurrence_rule_id, rule.pk)
+
     def test_snooze_api(self):
         self.client.force_authenticate(user=self.user)
         reminder = Reminder.objects.create(
@@ -495,7 +518,12 @@ class BackgroundSchedulerTests(TestCase):
     def test_process_due_reminders_recurring_missed(self):
         # Create a recurring daily reminder way in the past (e.g. 45 minutes ago)
         rule = RecurrenceRule.objects.create(user=self.user, recurrence_type=RecurrenceType.DAILY, interval=1)
-        remind_time = timezone.now() - timedelta(minutes=45)
+        remind_time = timezone.now().replace(microsecond=0) - timedelta(minutes=45)
+        event = CalendarEvent.objects.create(
+            user=self.user, title="Event", start_time=remind_time, end_time=remind_time + timedelta(hours=1)
+        )
+        habit = Habit.objects.create(user=self.user, title="Daily habit")
+        audio = MediaAsset.objects.create(user=self.user, file="media_assets/test.wav")
         reminder = Reminder.objects.create(
             user=self.user,
             title="Daily Way Past Due",
@@ -503,6 +531,9 @@ class BackgroundSchedulerTests(TestCase):
             recurrence_rule=rule,
             recurrence_type=RecurrenceType.DAILY,
             status=ReminderStatus.PENDING,
+            calendar_event=event,
+            habit=habit,
+            audio_file=audio,
         )
 
         result = process_due_reminders()
@@ -514,6 +545,8 @@ class BackgroundSchedulerTests(TestCase):
         # Verify next occurrence spawned even though this one was missed
         next_occurrences = Reminder.objects.filter(recurrence_rule=rule, status=ReminderStatus.PENDING)
         self.assertEqual(next_occurrences.count(), 1)
-        self.assertAlmostEqual(
-            next_occurrences.first().remind_at.timestamp(), (remind_time + timedelta(days=1)).timestamp(), delta=2
-        )
+        next_reminder = next_occurrences.get()
+        self.assertEqual(next_reminder.remind_at, remind_time + timedelta(days=1))
+        self.assertEqual(next_reminder.calendar_event_id, event.pk)
+        self.assertEqual(next_reminder.habit_id, habit.pk)
+        self.assertEqual(next_reminder.audio_file_id, audio.pk)

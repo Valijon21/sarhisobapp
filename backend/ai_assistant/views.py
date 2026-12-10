@@ -3,19 +3,35 @@ import json
 import logging
 import re
 
+from django.db import transaction
+from django.db.models import OuterRef, Subquery
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime, parse_date
-from rest_framework import permissions, status
+from rest_framework import permissions, serializers, status
+from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from ai_assistant.models import AIConversation, AIMessage
+from ai_assistant.models import AIActionProposal, AIConversation, AIMessage
 from ai_assistant.providers import get_ai_provider
+from calendar_events.serializers import CalendarEventSerializer
+from common.pagination import OptionalPageNumberPagination
 from habits.models import Habit
 from reminders.models import Reminder
+from reminders.serializers import ReminderSerializer
 from tasks.models import Task, TaskPriority, TaskStatus
+from tasks.serializers import TaskSerializer
+from tasks.views import cascade_task_status
 
 logger = logging.getLogger("ai_assistant")
+WRITE_INTENTS = {"CREATE_TASK", "CREATE_REMINDER", "COMPLETE_TASK", "RESCHEDULE_TASK"}
+
+
+def save_ai_item(serializer_class, request, data):
+    serializer = serializer_class(data=data, context={"request": request})
+    serializer.is_valid(raise_exception=True)
+    return serializer.save(user=request.user)
 
 SYSTEM_PROMPT = (
     "You are Sarhisob AI, a smart assistant. Analyze user requests to plan, capture, and coordinate tasks/reminders/habits.\n"
@@ -38,7 +54,7 @@ SYSTEM_PROMPT = (
 
 def _parse_robust_datetime(dt_str):
     """Parse a datetime string robustly, handling ISO 8601, date-only, and HH:MM formats."""
-    if not dt_str:
+    if not isinstance(dt_str, str) or not dt_str:
         return None
 
     dt_str = dt_str.strip()
@@ -149,7 +165,12 @@ class AIChatView(APIView):
 
         intent = parsed.get("intent", "UNKNOWN")
         entities = parsed.get("entities", {})
-        requires_confirmation = parsed.get("requires_confirmation", False)
+        requires_confirmation = (
+            parsed.get("requires_confirmation") is True
+            and isinstance(intent, str) and intent in WRITE_INTENTS and isinstance(entities, dict)
+        )
+        if not isinstance(entities, dict):
+            entities = {}
         reply = parsed.get("reply", "")
 
         # Execute read-only actions directly (fallback details appended if chatbot didn't include them)
@@ -213,13 +234,17 @@ class AIChatView(APIView):
         AIMessage.objects.create(conversation=conversation, sender=AIMessage.SenderType.ASSISTANT, text=reply)
 
         auto_speak = intent in ["DAILY_PLAN", "LIST_TASKS", "LIST_REMINDERS", "LIST_HABITS"]
+        pending_action = None
+        if requires_confirmation:
+            proposal = AIActionProposal.objects.create(conversation=conversation, intent=intent, entities=entities)
+            pending_action = {"id": proposal.pk, "intent": intent, "entities": entities}
 
         return Response(
             {
                 "conversation_id": conversation.id,
                 "reply": reply,
                 "requires_confirmation": requires_confirmation,
-                "pending_action": {"intent": intent, "entities": entities} if requires_confirmation else None,
+                "pending_action": pending_action,
                 "auto_speak": auto_speak,
             }
         )
@@ -228,22 +253,17 @@ class AIChatView(APIView):
 class AIConfirmView(APIView):
     permission_classes = (permissions.IsAuthenticated,)
 
+    @transaction.atomic
     def post(self, request):
-        conversation_id = request.data.get("conversation_id")
-        intent = request.data.get("intent")
-        entities = request.data.get("entities", {})
-
-        if not intent:
-            return Response({"error": "Intent kiritilmadi."}, status=status.HTTP_400_BAD_REQUEST)
-
-        # Retrieve conversation
-        if conversation_id:
-            try:
-                conversation = AIConversation.objects.get(id=conversation_id, user=request.user)
-            except (AIConversation.DoesNotExist, ValueError):
-                return Response({"error": "Conversation topilmadi."}, status=status.HTTP_404_NOT_FOUND)
-        else:
-            return Response({"error": "Conversation ID talab etiladi."}, status=status.HTTP_400_BAD_REQUEST)
+        conversation_id = serializers.UUIDField().run_validation(request.data.get("conversation_id"))
+        conversation = get_object_or_404(AIConversation, id=conversation_id, user=request.user)
+        proposal_id = serializers.UUIDField().run_validation(request.data.get("proposal_id"))
+        proposal = get_object_or_404(AIActionProposal.objects.select_for_update(), pk=proposal_id, conversation=conversation)
+        if proposal.result is not None:
+            return Response({"reply": proposal.result})
+        if proposal.created_at < timezone.now() - datetime.timedelta(minutes=15):
+            return Response({"error": "Taklifning amal qilish muddati tugagan."}, status=status.HTTP_410_GONE)
+        intent, entities = proposal.intent, proposal.entities
 
         # Execute the database modification
         success_msg = "Muvaffaqiyatli bajarildi!"
@@ -258,10 +278,8 @@ class AIConfirmView(APIView):
                 else:
                     priority_val = TaskPriority.MEDIUM
 
-                Task.objects.create(
-                    user=request.user,
-                    title=title_val,
-                    priority=priority_val,
+                save_ai_item(
+                    TaskSerializer, request, {"title": title_val, "priority": priority_val}
                 )
                 success_msg = f"'{title_val}' vazifasi muvaffaqiyatli yaratildi!"
 
@@ -273,15 +291,18 @@ class AIConfirmView(APIView):
                 if not remind_at:
                     remind_at = timezone.now() + datetime.timedelta(hours=2)
 
-                Reminder.objects.create(
-                    user=request.user, title=title_val, remind_at=remind_at
+                save_ai_item(
+                    ReminderSerializer, request, {"title": title_val, "remind_at": remind_at}
                 )
                 success_msg = f"'{title_val}' eslatmasi muvaffaqiyatli yaratildi!"
 
             elif intent == "COMPLETE_TASK":
                 task_id = entities.get("task_id")
                 if task_id:
-                    Task.objects.filter(user=request.user, id=task_id).update(status=TaskStatus.COMPLETED)
+                    task = get_object_or_404(Task, user=request.user, id=serializers.UUIDField().run_validation(task_id))
+                    task.status = TaskStatus.COMPLETED
+                    task.save()
+                    cascade_task_status(task, TaskStatus.COMPLETED)
                     success_msg = "Vazifa bajarildi deb belgilandi!"
                 else:
                     return Response({"error": "Vazifa ID topilmadi."}, status=status.HTTP_400_BAD_REQUEST)
@@ -295,20 +316,21 @@ class AIConfirmView(APIView):
                     if not due_at:
                         due_at = timezone.now() + datetime.timedelta(days=1)
 
-                    Task.objects.filter(user=request.user, id=task_id).update(due_at=due_at)
+                    task = get_object_or_404(Task, user=request.user, id=serializers.UUIDField().run_validation(task_id))
+                    task.due_at = due_at
+                    task.save()
                     success_msg = "Vazifa muddati muvaffaqiyatli o'zgartirildi!"
                 else:
                     return Response({"error": "Parametrlar yetarli emas."}, status=status.HTTP_400_BAD_REQUEST)
             else:
                 return Response({"error": f"Noma'lum intent: '{intent}'"}, status=status.HTTP_400_BAD_REQUEST)
-        except Exception as e:
-            logger.error(f"Failed to confirm mutations: {e}")
-            return Response(
-                {"error": "Amalni bajarishda xatolik yuz berdi."}, status=status.HTTP_500_INTERNAL_SERVER_ERROR
-            )
+        except (ValueError, TypeError) as exc:
+            raise ValidationError("Amal parametrlari noto'g'ri.") from exc
 
         # Log AI success response in messages history
         AIMessage.objects.create(conversation=conversation, sender=AIMessage.SenderType.ASSISTANT, text=success_msg)
+        proposal.result = success_msg
+        proposal.save(update_fields=["result"])
 
         return Response({"reply": success_msg})
 
@@ -316,6 +338,7 @@ class AIConfirmView(APIView):
 class AINaturalLanguageParseView(APIView):
     permission_classes = (permissions.IsAuthenticated,)
 
+    @transaction.atomic
     def post(self, request):
         prompt_text = request.data.get("prompt", "").strip()
         if not prompt_text:
@@ -344,28 +367,24 @@ class AINaturalLanguageParseView(APIView):
             item_type = item.get("type", "REMINDER").upper()
             title = item.get("title", prompt_text)
             dt_str = item.get("remind_at") or item.get("due_at")
-            dt_val = parse_datetime(dt_str) if dt_str else timezone.now() + datetime.timedelta(hours=2)
+            dt_val = _parse_robust_datetime(dt_str) if dt_str else timezone.now() + datetime.timedelta(hours=2)
+            if not dt_val:
+                raise ValidationError("AI qaytargan sana noto'g'ri.")
 
             if item_type == "TASK":
-                t = Task.objects.create(
-                    user=request.user,
-                    title=title,
-                    priority=item.get("priority", TaskPriority.MEDIUM),
-                    due_at=dt_val,
+                t = save_ai_item(
+                    TaskSerializer, request,
+                    {"title": title, "priority": str(item.get("priority", TaskPriority.MEDIUM)).lower(), "due_at": dt_val},
                 )
                 created_summary.append({"id": str(t.id), "type": "TASK", "title": t.title, "time": dt_val.isoformat()})
             elif item_type == "EVENT":
-                from calendar_events.models import CalendarEvent
-
-                e = CalendarEvent.objects.create(
-                    user=request.user,
-                    title=title,
-                    start_time=dt_val,
-                    end_time=dt_val + datetime.timedelta(hours=1),
+                e = save_ai_item(
+                    CalendarEventSerializer, request,
+                    {"title": title, "start_time": dt_val, "end_time": dt_val + datetime.timedelta(hours=1)},
                 )
                 created_summary.append({"id": str(e.id), "type": "EVENT", "title": e.title, "time": dt_val.isoformat()})
             else:
-                r = Reminder.objects.create(user=request.user, title=title, remind_at=dt_val)
+                r = save_ai_item(ReminderSerializer, request, {"title": title, "remind_at": dt_val})
                 created_summary.append({"id": str(r.id), "type": "REMINDER", "title": r.title, "time": dt_val.isoformat()})
 
         reply_text = f"Muvaffaqiyatli {len(created_summary)} ta element yaratildi!"
@@ -376,15 +395,15 @@ class AIConversationListView(APIView):
     permission_classes = (permissions.IsAuthenticated,)
 
     def get(self, request):
-        conversations = AIConversation.objects.filter(user=request.user).order_by("-created_at")
+        first_message = AIMessage.objects.filter(conversation_id=OuterRef("pk"), sender=AIMessage.SenderType.USER)
+        conversations = AIConversation.objects.filter(user=request.user).annotate(
+            first_text=Subquery(first_message.order_by("created_at", "pk").values("text")[:1])
+        ).order_by("-created_at")
+        paginator = OptionalPageNumberPagination()
+        page = paginator.paginate_queryset(conversations, request)
         data = []
-        for conv in conversations:
-            first_msg = (
-                conv.messages.filter(sender=AIMessage.SenderType.USER)
-                .order_by("created_at")
-                .first()
-            )
-            title = first_msg.text[:50] + "..." if first_msg else "Yangi suhbat"
+        for conv in page if page is not None else conversations:
+            title = conv.first_text[:50] + "..." if conv.first_text is not None else "Yangi suhbat"
             data.append(
                 {
                     "id": str(conv.id),
@@ -392,7 +411,7 @@ class AIConversationListView(APIView):
                     "created_at": conv.created_at.isoformat(),
                 }
             )
-        return Response(data)
+        return paginator.get_paginated_response(data) if page is not None else Response(data)
 
     def post(self, request):
         conversation = AIConversation.objects.create(user=request.user)
@@ -416,6 +435,8 @@ class AIConversationDetailView(APIView):
             return Response({"error": "Suhbat topilmadi."}, status=status.HTTP_404_NOT_FOUND)
 
         messages = conversation.messages.all().order_by("created_at")
+        paginator = OptionalPageNumberPagination()
+        page = paginator.paginate_queryset(messages, request)
         data = [
             {
                 "id": str(msg.id),
@@ -423,9 +444,9 @@ class AIConversationDetailView(APIView):
                 "text": msg.text,
                 "created_at": msg.created_at.isoformat(),
             }
-            for msg in messages
+            for msg in (page if page is not None else messages)
         ]
-        return Response(data)
+        return paginator.get_paginated_response(data) if page is not None else Response(data)
 
     def delete(self, request, conversation_id):
         try:

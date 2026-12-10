@@ -5,6 +5,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from common.local_time import user_timezone
 from habits.models import Habit
 from habits.serializers import HabitSerializer
 from reminders.models import Reminder, ReminderStatus
@@ -19,17 +20,20 @@ class TodayDashboardView(APIView):
     def get(self, request):
         user = request.user
         now = timezone.now()
-        today = timezone.localdate()
+        tz = user_timezone(user)
+        today = timezone.localdate(now, tz)
+        day_start = datetime.datetime.combine(today, datetime.time.min, tzinfo=tz)
+        day_end = datetime.datetime.combine(today + datetime.timedelta(days=1), datetime.time.min, tzinfo=tz)
 
         # 1. Today's Tasks (due today, not completed / skipped)
-        tasks_today = Task.objects.filter(user=user, due_at__date=today).exclude(
+        tasks_today = Task.objects.filter(user=user, due_at__gte=day_start, due_at__lt=day_end).exclude(
             status__in=[TaskStatus.COMPLETED, TaskStatus.SKIPPED]
         )
 
         # 2. Overdue Tasks (due past now, not completed / skipped, not today's tasks)
         overdue_tasks = Task.objects.filter(user=user, due_at__lt=now).exclude(
             status__in=[TaskStatus.COMPLETED, TaskStatus.SKIPPED]
-        ).exclude(due_at__date=today)
+        ).exclude(due_at__gte=day_start, due_at__lt=day_end)
 
         # 3. Priority Tasks (High/Urgent priority, pending/in_progress)
         priority_tasks = Task.objects.filter(user=user, priority__in=[TaskPriority.HIGH, TaskPriority.URGENT]).exclude(

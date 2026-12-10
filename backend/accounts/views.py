@@ -1,16 +1,22 @@
 import secrets
 
 import structlog
+from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.db import transaction
+from django.middleware.csrf import get_token
 from django.utils import timezone
 from rest_framework import permissions, status
 from rest_framework.response import Response
+from rest_framework.throttling import BaseThrottle
 from rest_framework.views import APIView
-from rest_framework_simplejwt.exceptions import TokenError
+from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
+from rest_framework_simplejwt.serializers import TokenRefreshSerializer
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 from rest_framework_simplejwt.tokens import RefreshToken
 
+from accounts.authentication import enforce_cookie_csrf, get_token_session
 from accounts.models import TelegramChat, UserProfile, UserSession
 from accounts.serializers import (
     LoginSerializer,
@@ -26,6 +32,16 @@ from common.telegram import send_telegram_otp
 
 User = get_user_model()
 logger = structlog.get_logger(__name__)
+
+
+class CsrfTokenView(APIView):
+    authentication_classes = ()
+    permission_classes = (permissions.AllowAny,)
+
+    def get(self, request):
+        response = Response({"csrfToken": get_token(request)})
+        response["Cache-Control"] = "no-store"
+        return response
 
 
 def get_telegram_chat_id(telegram_handle: str) -> str:
@@ -48,6 +64,7 @@ def get_telegram_chat_id(telegram_handle: str) -> str:
 
 
 class RegisterView(APIView):
+    authentication_classes = ()
     permission_classes = (permissions.AllowAny,)
     throttle_scope = "auth"
 
@@ -95,7 +112,7 @@ class RegisterView(APIView):
             )
 
         # Use telegram_chat_id for OTP delivery
-        dispatch_success = send_telegram_otp(chat_id, otp_code)
+        dispatch_success = send_telegram_otp(chat_id, otp_code, telegram_handle)
 
         logger.info(
             "Foydalanuvchi ro'yxatdan o'tdi, tasdiqlash kodi yuborildi",
@@ -114,102 +131,52 @@ class RegisterView(APIView):
 
 
 class VerifyOTPView(APIView):
+    authentication_classes = ()
     permission_classes = (permissions.AllowAny,)
     throttle_scope = "auth"
 
+    @transaction.atomic
     def post(self, request):
+        if "Origin" in request.headers or "Sec-Fetch-Site" in request.headers:
+            enforce_cookie_csrf(request)
         serializer = VerifyOTPSerializer(data=request.data)
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
-        telegram_handle = serializer.validated_data["telegram_handle"].strip().lower().lstrip("@")
+        handle = serializer.validated_data["telegram_handle"]
         otp_code = serializer.validated_data["otp_code"]
+        ip_address = BaseThrottle().get_ident(request)
+        ip_key = f"otp_ip_attempts:{ip_address}"
+        if cache.get(ip_key, 0) >= 10:
+            return Response({"error": "Juda ko'p urinish. Keyinroq urinib ko'ring."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
 
-        # Cache key for tracking OTP brute-force attempts
-        from django.core.cache import cache
-        cache_key = f"otp_attempts_{telegram_handle}"
-        attempts = cache.get(cache_key, 0)
+        profiles = UserProfile.objects.select_for_update()
+        profile = profiles.filter(telegram_handle__iexact=handle).first()
+        if profile is None:
+            profile = profiles.filter(telegram_handle__iexact=f"@{handle}").first()
+        if not profile or not profile.otp_code or not profile.otp_expiry or profile.otp_expiry <= timezone.now():
+            return self.invalid_code(ip_key)
 
-        if attempts >= 5:
-            # Revoke current OTP code if attempts limit exceeded
-            try:
-                user = User.objects.filter(username=telegram_handle).first()
-                if not user:
-                    profile = UserProfile.objects.filter(telegram_handle__iexact=telegram_handle).first()
-                    if profile:
-                        user = profile.user
-                if user:
-                    profile = user.profile
-                    profile.otp_code = None
-                    profile.otp_expiry = None
-                    profile.save()
-            except Exception:
-                pass
-            return Response(
-                {"error": "Ko'p marta xato urinish bo'lganligi sababli, xavfsizlik kodi bekor qilindi. Iltimos, yangisini so'rang."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+        if not secrets.compare_digest(profile.otp_code, otp_code):
+            profile.otp_attempts += 1
+            if profile.otp_attempts >= 5:
+                profile.otp_code = None
+                profile.otp_expiry = None
+            profile.save(update_fields=["otp_attempts", "otp_code", "otp_expiry"])
+            return self.invalid_code(ip_key)
 
-        try:
-            # Look up user by username or profile telegram_handle
-            user = User.objects.filter(username=telegram_handle).first()
-            if not user:
-                profile = UserProfile.objects.filter(telegram_handle__iexact=telegram_handle).first()
-                if profile:
-                    user = profile.user
-            if not user:
-                raise User.DoesNotExist()
-            profile = user.profile
-
-            # Verify OTP code matches and not expired
-            if profile.otp_code != otp_code:
-                attempts += 1
-                cache.set(cache_key, attempts, 300) # 5 minutes TTL
-                
-                # If this attempt hit 5, revoke the code immediately
-                if attempts >= 5:
-                    profile.otp_code = None
-                    profile.otp_expiry = None
-                    profile.save()
-                    cache.delete(cache_key)
-                    return Response(
-                        {"error": "Ko'p marta xato urinish bo'lganligi sababli, xavfsizlik kodi bekor qilindi. Iltimos, yangisini so'rang."},
-                        status=status.HTTP_400_BAD_REQUEST,
-                    )
-                return Response(
-                    {"error": f"Noto'g'ri xavfsizlik kodi. Qolgan urinishlar: {5 - attempts}"},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-
-            if profile.otp_expiry < timezone.now():
-                return Response(
-                    {"error": "Xavfsizlik kodining amal qilish muddati tugagan."},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-        except (User.DoesNotExist, UserProfile.DoesNotExist):
-            return Response({"error": "Foydalanuvchi topilmadi."}, status=status.HTTP_404_NOT_FOUND)
-
-        # OTP validation matches, clear the attempts counter in cache
-        cache.delete(cache_key)
-
-        # Activate user
-        user.is_active = True
-        user.save()
-
-        # Clear OTP codes in profile
         profile.otp_code = None
         profile.otp_expiry = None
-        profile.save()
+        profile.otp_attempts = 0
+        profile.save(update_fields=["otp_code", "otp_expiry", "otp_attempts"])
+        user = profile.user
+        if not user.is_active:
+            user.is_active = True
+            user.save(update_fields=["is_active"])
 
         # Generate JWT Tokens
         refresh = RefreshToken.for_user(user)
 
-        # Log User Session
-        x_forwarded_for = request.META.get("HTTP_X_FORWARDED_FOR")
-        if x_forwarded_for:
-            ip_address = x_forwarded_for.split(",")[0].strip()
-        else:
-            ip_address = request.META.get("REMOTE_ADDR")
         user_agent = request.META.get("HTTP_USER_AGENT", "")
 
         session = UserSession.objects.create(
@@ -236,7 +203,6 @@ class VerifyOTPView(APIView):
         )
 
         # Set HTTP-Only, Secure, Lax cookies
-        from django.conf import settings
         response.set_cookie(
             key="access_token",
             value=str(refresh.access_token),
@@ -255,8 +221,18 @@ class VerifyOTPView(APIView):
         )
         return response
 
+    @staticmethod
+    def invalid_code(ip_key):
+        if not cache.add(ip_key, 1, timeout=300):
+            try:
+                cache.incr(ip_key)
+            except ValueError:
+                cache.add(ip_key, 1, timeout=300)
+        return Response({"error": "Tasdiqlash kodi noto'g'ri yoki muddati o'tgan."}, status=status.HTTP_400_BAD_REQUEST)
+
 
 class LoginRequestView(APIView):
+    authentication_classes = ()
     permission_classes = (permissions.AllowAny,)
     throttle_scope = "auth"
 
@@ -286,7 +262,8 @@ class LoginRequestView(APIView):
         # Update profile with OTP
         profile.otp_code = otp_code
         profile.otp_expiry = otp_expiry
-        profile.save()
+        profile.otp_attempts = 0
+        profile.save(update_fields=["otp_code", "otp_expiry", "otp_attempts"])
 
         # Ensure chat_id is linked
         chat_id = profile.telegram_chat_id
@@ -294,7 +271,7 @@ class LoginRequestView(APIView):
             chat_id = get_telegram_chat_id(telegram_handle)
             if chat_id:
                 profile.telegram_chat_id = chat_id
-                profile.save()
+                profile.save(update_fields=["telegram_chat_id"])
 
         if not chat_id:
             return Response(
@@ -302,24 +279,23 @@ class LoginRequestView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        # Send OTP
-        dispatch_success = send_telegram_otp(chat_id, otp_code)
-
-        # Reset OTP attempts counter for new login request
-        from django.core.cache import cache
-        cache.delete(f"otp_attempts_{telegram_handle.strip().lower().lstrip('@')}")
-
-        logger.info(
-            "Foydalanuvchi tizimga kirish uchun so'rov yubordi, tasdiqlash kodi yuborildi",
-            username=user.username,
-            telegram=profile.telegram_handle,
-        )
+        dispatch_success = send_telegram_otp(chat_id, otp_code, profile.telegram_handle)
+        if not dispatch_success:
+            UserProfile.objects.filter(pk=profile.pk, otp_code=otp_code, otp_expiry=otp_expiry).update(
+                otp_code=None, otp_expiry=None
+            )
+            logger.warning("telegram_login_code_delivery_failed", user_id=str(user.pk))
+            return Response(
+                {"error": "Telegram kodini yuborib bo'lmadi. Botni oching va qayta urinib ko'ring."},
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
+        logger.info("telegram_login_code_sent", user_id=str(user.pk))
 
         return Response(
             {
                 "message": "Tasdiqlash kodi Telegram orqali yuborildi.",
                 "telegram_handle": telegram_handle,
-                "telegram_dispatch": "sent" if dispatch_success else "failed",
+                "telegram_dispatch": "sent",
             },
             status=status.HTTP_200_OK,
         )
@@ -328,33 +304,21 @@ class LoginRequestView(APIView):
 class LogoutView(APIView):
     permission_classes = (permissions.IsAuthenticated,)
 
+    @transaction.atomic
     def post(self, request):
-        # Extract refresh token from cookies first if not in request data
-        data = request.data.copy()
-        if "refresh" not in data or not data["refresh"]:
-            refresh_token = request.COOKIES.get("refresh_token")
-            if refresh_token:
-                data["refresh"] = refresh_token
-
-        serializer = LogoutSerializer(data=data)
-        if not serializer.is_valid():
-            response = Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-            response.delete_cookie("access_token")
-            response.delete_cookie("refresh_token")
-            return response
-
-        # Validate refresh token and blacklist it
-        try:
-            refresh_token = serializer.validated_data["refresh"]
-            token = RefreshToken(refresh_token)
-            jti = token.payload["jti"]
-            UserSession.objects.filter(refresh_token_id=jti).update(is_active=False)
+        session = get_token_session(request.auth, UserSession.objects.select_for_update())
+        if "refresh" in request.data:
+            serializer = LogoutSerializer(data=request.data)
+            if not serializer.is_valid():
+                return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+            token = RefreshToken(serializer.validated_data["refresh"])
+            if token.get("session_id") != str(session.pk):
+                return Response({"refresh": "Token ushbu sessiyaga tegishli emas."}, status=status.HTTP_400_BAD_REQUEST)
             token.blacklist()
 
-            logger.info("Foydalanuvchi tizimdan chiqdi", username=request.user.username)
-            response = Response({"message": "Muvaffaqiyatli chiqildi."}, status=status.HTTP_200_OK)
-        except TokenError:
-            response = Response({"error": "Xavfsizlik kodi yaroqsiz."}, status=status.HTTP_400_BAD_REQUEST)
+        revoke_session(session)
+        logger.info("Foydalanuvchi tizimdan chiqdi", username=request.user.username)
+        response = Response({"message": "Muvaffaqiyatli chiqildi."}, status=status.HTTP_200_OK)
 
         # Clear cookies on logout
         response.delete_cookie("access_token")
@@ -365,27 +329,32 @@ class LogoutView(APIView):
 class CookieTokenRefreshView(APIView):
     permission_classes = (permissions.AllowAny,)
 
-    def post(self, request, *args, **kwargs):
-        from rest_framework_simplejwt.views import TokenRefreshView
-        from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
-        from django.conf import settings
+    authentication_classes = ()
 
-        # Extract refresh token: check request body, fallback to cookies
-        refresh_token = request.data.get("refresh") or request.COOKIES.get("refresh_token")
-        
-        data = request.data.copy()
-        if refresh_token and "refresh" not in data:
-            data["refresh"] = refresh_token
-            
-        # Instantiate standard simplejwt TokenRefreshView's serializer
-        from rest_framework_simplejwt.serializers import TokenRefreshSerializer
-        serializer = TokenRefreshSerializer(data=data)
+    def get_authenticate_header(self, request):
+        return 'Bearer realm="api"'
+
+    @transaction.atomic
+    def post(self, request):
+        refresh_token = request.data.get("refresh")
+        if not refresh_token:
+            refresh_token = request.COOKIES.get("refresh_token")
+            if refresh_token:
+                enforce_cookie_csrf(request)
+        serializer = TokenRefreshSerializer(data={"refresh": refresh_token})
         try:
+            refresh = RefreshToken(refresh_token) if isinstance(refresh_token, str) and refresh_token else None
+            if refresh is None:
+                raise TokenError("Refresh token is required")
+            session = get_token_session(refresh, UserSession.objects.select_for_update())
             serializer.is_valid(raise_exception=True)
-        except TokenError as e:
-            raise InvalidToken(e.args[0])
+        except TokenError as exc:
+            raise InvalidToken(str(exc)) from exc
 
         res_data = serializer.validated_data
+        if "refresh" in res_data:
+            session.refresh_token_id = RefreshToken(res_data["refresh"])["jti"]
+            session.save(update_fields=["refresh_token_id", "last_activity"])
         response = Response(res_data, status=status.HTTP_200_OK)
 
         access_token = res_data.get("access")
@@ -414,7 +383,9 @@ class CookieTokenRefreshView(APIView):
 
 
 class PasswordResetRequestView(APIView):
+    authentication_classes = ()
     permission_classes = (permissions.AllowAny,)
+    throttle_scope = "auth"
 
     def post(self, request):
         serializer = PasswordResetSerializer(data=request.data)
@@ -442,7 +413,8 @@ class PasswordResetRequestView(APIView):
         # Update profile with OTP
         profile.otp_code = otp_code
         profile.otp_expiry = otp_expiry
-        profile.save()
+        profile.otp_attempts = 0
+        profile.save(update_fields=["otp_code", "otp_expiry", "otp_attempts"])
 
         # Ensure chat_id is linked
         chat_id = profile.telegram_chat_id
@@ -450,7 +422,7 @@ class PasswordResetRequestView(APIView):
             chat_id = get_telegram_chat_id(telegram_handle)
             if chat_id:
                 profile.telegram_chat_id = chat_id
-                profile.save()
+                profile.save(update_fields=["telegram_chat_id"])
 
         if not chat_id:
             return Response(
@@ -459,7 +431,7 @@ class PasswordResetRequestView(APIView):
             )
 
         # Send OTP
-        dispatch_success = send_telegram_otp(chat_id, otp_code)
+        dispatch_success = send_telegram_otp(chat_id, otp_code, profile.telegram_handle)
 
         logger.info(
             "Foydalanuvchi parolni tiklash so'rovini yubordi, tasdiqlash kodi yuborildi",
@@ -522,25 +494,27 @@ class UserSessionListView(APIView):
 class UserSessionRevokeView(APIView):
     permission_classes = (permissions.IsAuthenticated,)
 
+    @transaction.atomic
     def post(self, request):
         serializer = RevokeSessionSerializer(data=request.data, context={"request": request})
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
         session_id = serializer.validated_data["session_id"]
-        session = UserSession.objects.get(id=session_id)
+        session = UserSession.objects.select_for_update().get(id=session_id, user=request.user)
 
-        # Mark session inactive
-        session.is_active = False
-        session.save()
-
-        # Blacklist JWT token using simplejwt OutstandingToken blacklist connection
-        outstanding = OutstandingToken.objects.filter(jti=session.refresh_token_id).first()
-        if outstanding:
-            BlacklistedToken.objects.get_or_create(token=outstanding)
+        revoke_session(session)
 
         logger.info("Sessiya bekor qilindi", user=request.user.email, session_id=str(session_id))
         return Response({"message": "Sessiya muvaffaqiyatli yakunlandi."}, status=status.HTTP_200_OK)
+
+
+def revoke_session(session):
+    session.is_active = False
+    session.save(update_fields=["is_active"])
+    outstanding = OutstandingToken.objects.filter(jti=session.refresh_token_id, user_id=session.user_id).first()
+    if outstanding:
+        BlacklistedToken.objects.get_or_create(token=outstanding)
 
 
 class FrontendLogView(APIView):

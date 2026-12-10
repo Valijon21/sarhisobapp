@@ -97,6 +97,20 @@ Sarhisob is a next-generation personal productivity engine designed to bridge th
    celery -A config beat --loglevel=info
    ```
 
+List endpoints for tasks, notes, media assets, habits, calendar events, reminders, notifications, search, and AI conversations accept `?page=1`. When a page is requested, the response contains `count`, `next`, `previous`, and `results`. Requests without `page` continue receiving the existing arrays.
+
+### Telegram reminder delivery
+
+For Telegram login, run `python manage.py run_telegram_bot` alongside the backend with the same database, `SECRET_KEY`, and a public HTTPS `FRONTEND_LOGIN_URL`. The bot sends an OTP and a signed Login link. Users open the link and enter the OTP on the website. Use a separate token and a public HTTPS preview URL when testing bot polling locally.
+
+Set `TELEGRAM_BOT_TOKEN` in the backend and worker environment. The recipient must open a private chat with the bot and enable Telegram notifications in Sarhisob. Run one Celery beat scheduler with the workers. Beat scans for due reminders every 15 seconds and recovers pending delivery jobs every 30 seconds.
+
+Deploy the database migrations before starting the updated workers. Existing simulated deliveries are kept as unverified and are never replayed automatically. In Django Admin, **Notification deliveries** lists each attempt and Telegram's message ID when the API confirms delivery. The worker retries rate limits and connection timeouts up to three attempts. An interrupted worker or ambiguous Telegram response leaves the delivery in `unknown` for review.
+
+To enable SMTP delivery, configure `EMAIL_HOST`, `EMAIL_PORT`, `DEFAULT_FROM_EMAIL`, and the provider credentials when required. Users need a deliverable email address and email notifications enabled. For browser push, configure `WEB_PUSH_PUBLIC_KEY`, `WEB_PUSH_PRIVATE_KEY`, and `WEB_PUSH_SUBJECT`, serve the site over HTTPS, and enroll the browser from notification settings. Only active sessions receive browser push.
+
+For a staging release, use a dedicated PostgreSQL database, Redis instance, bot account, and test recipient. Enable HTTPS redirect, secure cookies, and HSTS after verifying HTTPS on the staging hostname. Set `SECURE_HSTS_INCLUDE_SUBDOMAINS` and `SECURE_HSTS_PRELOAD` only when the domain is ready for those policies. Enable `TRUST_PROXY_HTTPS` only behind a proxy that overwrites the forwarded protocol header. Run `python manage.py check --deploy` with the staging configuration before running migrations and starting the worker and beat.
+
 ### Frontend Setup
 1. Navigate to the frontend folder:
    ```bash

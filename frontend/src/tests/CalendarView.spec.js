@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
+import axios from 'axios'
 import CalendarView from '../views/CalendarView.vue'
 
 // Mock axios
@@ -83,5 +84,21 @@ describe('CalendarView.vue Unit Tests', () => {
 
         wrapper.vm.openQuickCreate(new Date())
         expect(wrapper.vm.showModal).toBe(true)
+    })
+
+    it('saves an event and its linked reminder in one request', async () => {
+        axios.post.mockClear()
+        const wrapper = mountComponent()
+        const start = '2026-12-10T09:00'
+        const end = '2026-12-10T10:00'
+        await wrapper.setData({ form: { title: 'Meeting', start_time: start, end_time: end, has_reminder: true } })
+        await wrapper.vm.saveEvent()
+        expect(axios.post).toHaveBeenCalledTimes(1)
+        expect(axios.post).toHaveBeenCalledWith('/api/v1/calendar-events/', expect.objectContaining({
+            create_reminder: true,
+            start_time: new Date(start).toISOString(),
+            end_time: new Date(end).toISOString()
+        }))
+        wrapper.unmount()
     })
 })
