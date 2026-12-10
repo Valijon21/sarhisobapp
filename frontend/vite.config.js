@@ -16,6 +16,8 @@ export default defineConfig({
     },
     server: {
         port: 3000,
+        // Lets a temporary Cloudflare tunnel reach the dev server (Telegram buttons need public HTTPS).
+        allowedHosts: ['.trycloudflare.com'],
         proxy: {
             '/api': {
                 target: 'http://127.0.0.1:8000',

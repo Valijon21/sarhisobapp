@@ -56,6 +56,7 @@
 <script>
 import axios from 'axios'
 import { useToast } from '../composables/useToast'
+import { speak } from '../composables/useSpeech'
 
 export default {
   name: 'NotificationPanel',
@@ -82,10 +83,10 @@ export default {
       try {
         const AudioContext = window.AudioContext || window.webkitAudioContext
         if (!AudioContext) return
-        
+
         const ctx = new AudioContext()
         const now = ctx.currentTime
-        
+
         // Crisp chime note 1
         const osc1 = ctx.createOscillator()
         const gain1 = ctx.createGain()
@@ -97,7 +98,7 @@ export default {
         gain1.connect(ctx.destination)
         osc1.start(now)
         osc1.stop(now + 0.45)
-        
+
         // E6 note slightly delayed
         const osc2 = ctx.createOscillator()
         const gain2 = ctx.createGain()
@@ -121,20 +122,22 @@ export default {
       try {
         // no headers
         const res = await axios.get('/api/v1/notifications/')
-        
+
         const oldIds = new Set(this.notifications.map(n => n.id))
         const newUnreads = res.data.filter(n => !n.is_read && !oldIds.has(n.id))
-        
+
         this.notifications = res.data
         const unreadCount = this.notifications.filter(n => !n.is_read).length
         this.$emit('unread-update', unreadCount)
-        
+
         if (newUnreads.length > 0 && !isInitial) {
           const toast = useToast()
           newUnreads.forEach(n => {
             toast.info(`${n.title}: ${n.message}`)
           })
           this.playNotificationChime()
+          // One voice at a time: read only the newest notification.
+          speak(`Eslatma: ${newUnreads[0].title}`)
         }
       } catch (err) {
         console.error('Xabarlarni yuklashda xatolik:', err)

@@ -55,7 +55,7 @@ describe('LoginView.vue Unit Tests', () => {
         const wrapper = mountComponent({})
         expect(wrapper.find('#telegram-handle').exists()).toBe(false)
         expect(wrapper.find('#otp-field').exists()).toBe(false)
-        expect(wrapper.text()).toContain('Login')
+        expect(wrapper.text()).toContain('Saytga kirish')
         wrapper.unmount()
     })
 })

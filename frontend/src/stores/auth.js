@@ -56,6 +56,17 @@ export const useAuthStore = defineStore('auth', {
                 this.loading = false
             }
         },
+        async telegramLinkLogin(token) {
+            this.loading = true
+            try {
+                const response = await axios.post('/api/auth/telegram-login/', { token })
+                this.markLoggedIn()
+                this.user = response.data.user
+                return this.user
+            } finally {
+                this.loading = false
+            }
+        },
         async fetchUserProfile() {
             try {
                 const response = await axios.get('/api/auth/profile/')
@@ -85,7 +96,8 @@ const isAuthEndpoint = (url) => {
     return url && (
         url.includes('/api/auth/login/') ||
         url.includes('/api/auth/token/refresh/') ||
-        url.includes('/api/auth/verify/')
+        url.includes('/api/auth/verify/') ||
+        url.includes('/api/auth/telegram-login/')
     )
 }
 
@@ -119,24 +131,19 @@ axios.interceptors.response.use(
             !originalRequest._retry
         ) {
             originalRequest._retry = true
-            const authStore = useAuthStore()
-
-            try {
-                if (!refreshPromise) {
-                    refreshPromise = axios.post('/api/auth/token/refresh/').then((response) => {
-                        refreshPromise = null
-                        return response.data
-                    }).catch((err) => {
-                        refreshPromise = null
-                        throw err
-                    })
-                }
-                await refreshPromise
-                return axios(originalRequest)
-            } catch (refreshErr) {
-                authStore.clearTokens()
-                return Promise.reject(refreshErr)
+            // Errors reject without logging out: only a 401 from the refresh itself (handled below) ends the
+            // session, not a network drop, a 429 or 5xx, or a failed retry of the original request.
+            if (!refreshPromise) {
+                refreshPromise = axios.post('/api/auth/token/refresh/').then((response) => {
+                    refreshPromise = null
+                    return response.data
+                }).catch((err) => {
+                    refreshPromise = null
+                    throw err
+                })
             }
+            await refreshPromise
+            return axios(originalRequest)
         } else if (
             error.response &&
             error.response.status === 401 &&

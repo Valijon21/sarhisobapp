@@ -31,6 +31,13 @@
         <h2 class="form-title">
           Tizimga kirish
         </h2>
+        <p
+          v-if="linkLoggingIn"
+          class="bot-card-text"
+          role="status"
+        >
+          Telegram orqali kirilmoqda…
+        </p>
 
         <!-- Highlighted Telegram Bot Link Card -->
         <div class="bot-info-card">
@@ -46,12 +53,15 @@
                 target="_blank"
                 class="bot-card-link"
               >@Sarhisob_app_bot</a>
-              botini oching, <strong>/start</strong> tugmasini bosing va kelgan xabardagi <strong>Login</strong> orqali kiring.
+              botini oching, <strong>/start</strong> tugmasini bosing va kelgan xabardagi <strong>Saytga kirish</strong> tugmasini bosing.
             </p>
           </div>
         </div>
 
-        <div v-if="loginTicket" class="input-group">
+        <div
+          v-if="loginTicket"
+          class="input-group"
+        >
           <label
             for="otp-field"
             class="input-label"
@@ -119,6 +129,7 @@ export default {
     return {
       otpCode: '',
       loading: false,
+      linkLoggingIn: false,
       error: null
     };
   },
@@ -126,6 +137,22 @@ export default {
     loginTicket() {
       const ticket = this.$route.query?.login;
       return typeof ticket === 'string' ? ticket : '';
+    }
+  },
+  async mounted() {
+    const token = this.$route.query?.token;
+    if (typeof token !== 'string' || !token) return;
+    // Drop the one-time token from the address bar and history before using it.
+    this.$router.replace({ query: { ...this.$route.query, token: undefined } });
+    this.linkLoggingIn = true;
+    try {
+      await this.authStore.telegramLinkLogin(token);
+      this.$router.push('/');
+    } catch (err) {
+      const error = err.response?.data?.error;
+      this.error = (typeof error === 'string' ? error : null) || 'Login havolasi ishlamadi. Kod bilan kiring yoki botdan yangi havola oling.';
+    } finally {
+      this.linkLoggingIn = false;
     }
   },
   methods: {

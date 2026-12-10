@@ -1,6 +1,6 @@
 import uuid
-from urllib.parse import parse_qs, urlsplit
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
@@ -9,8 +9,13 @@ from django.urls import reverse
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient, APITestCase
+from rest_framework.throttling import AnonRateThrottle
+from rest_framework.views import APIView
+from rest_framework_simplejwt.tokens import RefreshToken
+
+from accounts.models import UserProfile, UserSession
+from accounts.views import RefreshSessionThrottle
 from common.telegram import get_otp_reply_markup
-from accounts.models import UserProfile
 
 User = get_user_model()
 
@@ -145,7 +150,9 @@ class PasswordlessAuthenticationTests(APITestCase):
         user = User.objects.get(username="valisher_tg")
         data = {"telegram_handle": "@Valisher_Tg", "otp_code": user.profile.otp_code}
         self.assertEqual(self.client.post(self.verify_url, data, format="json").status_code, status.HTTP_200_OK)
-        self.assertEqual(self.client.post(self.verify_url, data, format="json").status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(
+            self.client.post(self.verify_url, data, format="json").status_code, status.HTTP_400_BAD_REQUEST
+        )
         self.assertEqual(user.sessions.count(), 1)
 
     def test_revoking_rotated_session_invalidates_both_tokens(self):
@@ -159,7 +166,9 @@ class PasswordlessAuthenticationTests(APITestCase):
         self.assertEqual(rotated.status_code, status.HTTP_200_OK)
 
         self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {rotated.data['access']}")
-        revoked = self.client.post(reverse("session_revoke"), {"session_id": str(user.sessions.get().pk)}, format="json")
+        revoked = self.client.post(
+            reverse("session_revoke"), {"session_id": str(user.sessions.get().pk)}, format="json"
+        )
         self.assertEqual(revoked.status_code, status.HTTP_200_OK)
         self.assertEqual(self.client.get(self.profile_url).status_code, status.HTTP_401_UNAUTHORIZED)
         rejected = self.client.post(refresh_url, {"refresh": rotated.data["refresh"]}, format="json")
@@ -489,3 +498,89 @@ class PasswordlessAuthenticationTests(APITestCase):
 
         session2.refresh_from_db()
         self.assertFalse(session2.is_active)
+
+
+class TelegramLinkLoginTests(APITestCase):
+    url = "/api/auth/telegram-login/"
+
+    def setUp(self):
+        cache.delete("otp_ip_attempts:127.0.0.1")
+        self.user = User.objects.create(username="linkuser", email="linkuser@example.local", is_active=False)
+        self.profile = UserProfile.objects.create(
+            user=self.user,
+            telegram_handle="linkuser",
+            otp_code="123456",
+            otp_expiry=timezone.now() + timezone.timedelta(minutes=5),
+        )
+
+    def test_valid_link_logs_in_once_and_kills_the_code(self):
+        token = self.profile.issue_login_token()
+        res = self.client.post(self.url, {"token": token}, format="json")
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertIn("access_token", res.cookies)
+        self.assertEqual(res.data["user"]["telegram_handle"], "linkuser")
+        self.user.refresh_from_db()
+        self.profile.refresh_from_db()
+        self.assertTrue(self.user.is_active)
+        self.assertIsNone(self.profile.login_token_hash)
+        self.assertIsNone(self.profile.otp_code)
+
+        again = self.client.post(self.url, {"token": token}, format="json")
+        self.assertEqual(again.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_expired_and_wrong_tokens_are_rejected(self):
+        token = self.profile.issue_login_token()
+        UserProfile.objects.filter(pk=self.profile.pk).update(
+            login_token_expiry=timezone.now() - timezone.timedelta(seconds=1)
+        )
+        self.assertEqual(self.client.post(self.url, {"token": token}, format="json").status_code, 400)
+        self.assertEqual(self.client.post(self.url, {"token": "x" * 43}, format="json").status_code, 400)
+        self.assertEqual(self.client.post(self.url, {}, format="json").status_code, 400)
+
+    def test_get_does_not_log_in(self):
+        # Telegram fetches links for previews; only an explicit POST may use the token.
+        token = self.profile.issue_login_token()
+        self.assertEqual(self.client.get(self.url, {"token": token}).status_code, status.HTTP_405_METHOD_NOT_ALLOWED)
+        self.profile.refresh_from_db()
+        self.assertIsNotNone(self.profile.login_token_hash)
+
+    def test_only_the_hash_is_stored(self):
+        token = self.profile.issue_login_token()
+        self.profile.refresh_from_db()
+        self.assertNotEqual(self.profile.login_token_hash, token)
+        self.assertEqual(self.profile.login_token_hash, UserProfile.hash_login_token(token))
+
+
+class SharedIPRateLimitTests(APITestCase):
+    def setUp(self):
+        cache.clear()
+
+    # Test settings switch throttling off; turn the per-IP limit back on, with room for a single request.
+    @patch.object(AnonRateThrottle, "rate", "1/hour", create=True)
+    @patch.object(APIView, "throttle_classes", [AnonRateThrottle])
+    def test_token_refresh_and_csrf_do_not_use_up_the_login_limit(self):
+        for _ in range(3):
+            self.assertEqual(self.client.post(reverse("token_refresh"), {}, format="json").status_code, 401)
+            self.assertEqual(self.client.get(reverse("csrf_token")).status_code, 200)
+
+        login = {"telegram_handle": "nobody"}
+        self.assertEqual(self.client.post(reverse("login"), login, format="json").status_code, 400)
+        self.assertEqual(self.client.post(reverse("login"), login, format="json").status_code, 429)
+
+    def test_token_refresh_is_limited_per_session_not_per_ip(self):
+        user = User.objects.create_user(username="refresher", email="refresher@example.local")
+
+        def new_session():
+            refresh = RefreshToken.for_user(user)
+            session = UserSession.objects.create(user=user, refresh_token_id=refresh["jti"])
+            refresh["session_id"] = str(session.id)
+            return str(refresh)
+
+        url = reverse("token_refresh")
+        with patch.dict(RefreshSessionThrottle.THROTTLE_RATES, {"refresh": "1/hour"}):
+            first = self.client.post(url, {"refresh": new_session()}, format="json")
+            self.assertEqual(first.status_code, 200)
+            again = self.client.post(url, {"refresh": first.data["refresh"]}, format="json")
+            self.assertEqual(again.status_code, 429)
+            # Another person behind the same IP still refreshes.
+            self.assertEqual(self.client.post(url, {"refresh": new_session()}, format="json").status_code, 200)

@@ -11,7 +11,7 @@
           >
             <span>+ Yangi suhbat</span>
           </button>
-          
+
           <div class="conversations-list">
             <div
               v-for="conv in conversations"
@@ -22,8 +22,8 @@
             >
               <span class="chat-icon">💬</span>
               <span class="chat-title">{{ conv.title }}</span>
-              <button 
-                class="btn-delete-conv" 
+              <button
+                class="btn-delete-conv"
                 title="Suhbatni o'chirish"
                 @click.stop="deleteConversation(conv.id)"
               >
@@ -47,7 +47,7 @@
               <span class="ai-icon">🤖</span>
               <h2>Salom! Men Sarhisob AI yordamchisiman.</h2>
               <p class="welcome-desc">Menga tabiiy tilda eslatma va vazifalar qo'shish haqida yozishingiz mumkin.</p>
-              
+
               <!-- Primary Onboarding Voice CTA -->
               <button
                 class="btn btn-primary btn-lg welcome-cta"
@@ -86,10 +86,10 @@
                     <span class="assistant-label">🤖 AI Yordamchi</span>
                     <button
                       class="btn-tts"
-                      title="Ovozli o'qish"
-                      @click="speakText(msg.text)"
+                      :title="speakingIndex === idx ? 'To\'xtatish' : 'Ovozli o\'qish'"
+                      @click="speakText(msg.text, idx)"
                     >
-                      🔊 Eshitish
+                      {{ speakingIndex === idx ? '⏹ To\'xtatish' : '🔊 Eshitish' }}
                     </button>
                   </div>
 
@@ -283,6 +283,11 @@
 <script>
 import axios from 'axios'
 import { useToast } from '../composables/useToast'
+import { speakAll, stopSpeaking } from '../composables/useSpeech'
+import { listMicrophones, loadMicId, pickMic, saveMicId } from '../composables/useMicrophone'
+
+// A take whose loudest moment stays below this (0-255) is treated as silence and not sent.
+const SILENCE_LEVEL = 6
 
 export default {
   name: 'AIAssistantView',
@@ -307,7 +312,9 @@ export default {
       audioDevices: [],
       selectedAudioDeviceId: '',
       wasVoiceInput: false,
-      currentAudio: null,
+      speakingIndex: null,
+      peakLevel: 0,
+      levelMeterLive: false,
 
       suggestions: [
         'Ertaga soat 10 da dori ichishni eslat',
@@ -326,34 +333,26 @@ export default {
       conversationIdToDelete: null
     }
   },
+  watch: {
+    selectedAudioDeviceId(id) {
+      saveMicId(id)
+    }
+  },
   created() {
     this.loadConversations()
     this.enumerateAudioDevices()
   },
   beforeUnmount() {
     this.stopCurrentAudio()
+    // Leaving the page must release the microphone.
+    this.stopSpeechRecording({ discard: true })
   },
   methods: {
     async enumerateAudioDevices() {
+      // No getUserMedia here: opening the page must not switch the microphone on.
       try {
-        // Request mic permission first so labels are populated
-        const tempStream = await navigator.mediaDevices.getUserMedia({ audio: true })
-        tempStream.getTracks().forEach(t => t.stop())
-
-        const devices = await navigator.mediaDevices.enumerateDevices()
-        this.audioDevices = devices.filter(d => d.kind === 'audioinput')
-
-        // Auto-select a real mic — skip virtual devices (Voicemod, VB-Audio, etc.)
-        const realMic = this.audioDevices.find(
-          d => !/(voicemod|virtual|vb-audio)/i.test(d.label)
-        )
-        if (realMic) {
-          this.selectedAudioDeviceId = realMic.deviceId
-        } else if (this.audioDevices.length > 0) {
-          this.selectedAudioDeviceId = this.audioDevices[0].deviceId
-        }
-        console.log('Available audio devices:', this.audioDevices.map(d => d.label))
-        console.log('Auto-selected mic:', this.selectedAudioDeviceId)
+        this.audioDevices = await listMicrophones()
+        this.selectedAudioDeviceId = pickMic(this.audioDevices, this.selectedAudioDeviceId || loadMicId())
       } catch (err) {
         console.warn('Could not enumerate audio devices:', err)
       }
@@ -478,8 +477,9 @@ export default {
         this.messages.push(newMsg)
         await this.refreshConversationsList()
 
-        if (res.data.auto_speak || this.wasVoiceInput) {
-          this.speakText(res.data.reply)
+        // Only a spoken question gets a spoken answer: reading every typed reply burns the TTS quota.
+        if (this.wasVoiceInput) {
+          this.speakText(res.data.reply, this.messages.length - 1)
         }
       } catch (err) {
         console.error('AI chat error:', err)
@@ -556,26 +556,15 @@ export default {
           audioConstraints.deviceId = { exact: this.selectedAudioDeviceId }
         }
         const stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints })
-
-        // Mic track diagnostics
-        const tracks = stream.getAudioTracks()
-        console.log('--- MIC DIAGNOSTICS ---')
-        console.log('Audio tracks count:', tracks.length)
-        for (const t of tracks) {
-          console.log('Track label:', t.label)
-          console.log('Track enabled:', t.enabled)
-          console.log('Track muted:', t.muted)
-          console.log('Track readyState:', t.readyState)
-          console.log('Track settings:', JSON.stringify(t.getSettings()))
-        }
+        // Permission is granted now, so device labels are available.
+        if (!this.audioDevices.some(d => d.label)) this.enumerateAudioDevices()
 
         const AudioContextClass = window.AudioContext || window.webkitAudioContext
         this.audioContext = new AudioContextClass()
-        
-        // Explicitly resume Context in user-triggered event thread
-        await this.audioContext.resume()
-        console.log('AudioContext state:', this.audioContext.state, 'sampleRate:', this.audioContext.sampleRate)
-        
+        // A suspended context reads silence; then the silence check must not block the take.
+        await this.audioContext.resume().catch(() => {})
+        this.levelMeterLive = this.audioContext.state === 'running'
+
         this.audioSource = this.audioContext.createMediaStreamSource(stream)
         this.analyser = this.audioContext.createAnalyser()
         this.analyser.fftSize = 256
@@ -610,20 +599,23 @@ export default {
           }
         }
 
-        this.mediaRecorder.onstop = async () => {
-          const actualMime = this.mediaRecorder.mimeType || 'audio/webm'
-          const recordingBlob = new Blob(this.audioChunks, { type: actualMime })
-          
+        const recorder = this.mediaRecorder
+        recorder.onstop = async () => {
           stream.getTracks().forEach(track => track.stop())
-          
-          console.log('Recording blob size:', recordingBlob.size, 'type:', recordingBlob.type)
+          if (recorder.discarded) return
+          // A silent take is not sent: the model would invent words for it.
+          if (this.levelMeterLive && this.peakLevel < SILENCE_LEVEL) {
+            useToast().error("Ovoz eshitilmadi. Mikrofonni tekshiring yoki boshqasini tanlang.")
+            return
+          }
+          const recordingBlob = new Blob(this.audioChunks, { type: recorder.mimeType || 'audio/webm' })
           await this.uploadSpeechAudio(recordingBlob)
         }
 
         this.mediaRecorder.start(1000)
         this.isRecording = true
         this.audioLevel = 0
-        this._diagCounter = 0
+        this.peakLevel = 0
         this.animateVisualizer()
       } catch (err) {
         useToast().error('Mikrofon ruxsati berilmagan!')
@@ -637,7 +629,7 @@ export default {
       }
       const bufferLength = this.analyser.frequencyBinCount
       const dataArray = new Uint8Array(bufferLength)
-      
+
       // Use time-domain data: silence=128, sound deviates from 128
       this.analyser.getByteTimeDomainData(dataArray)
 
@@ -646,20 +638,16 @@ export default {
         const deviation = Math.abs(dataArray[i] - 128)
         if (deviation > maxDeviation) maxDeviation = deviation
       }
-      
+
       // Scale deviation (0-128) to match audioLevel range (0-255)
       this.audioLevel = Math.min(255, maxDeviation * 2)
-
-      // Log diagnostics every ~60 frames (~1s) to avoid console flood
-      this._diagCounter = (this._diagCounter || 0) + 1
-      if (this._diagCounter % 60 === 1) {
-        console.log('Voice level:', this.audioLevel, 'maxDeviation:', maxDeviation, 'raw sample[0-5]:', Array.from(dataArray.slice(0, 6)))
-      }
+      this.peakLevel = Math.max(this.peakLevel, this.audioLevel)
 
       this.animationFrameId = requestAnimationFrame(this.animateVisualizer)
     },
-    stopSpeechRecording() {
+    stopSpeechRecording({ discard = false } = {}) {
       if (this.mediaRecorder && this.isRecording) {
+        this.mediaRecorder.discarded = discard
         this.mediaRecorder.stop()
         this.isRecording = false
       }
@@ -691,9 +679,7 @@ export default {
 
         formData.append('file', blob, `user_speech.${fileExt}`)
 
-        const res = await axios.post('/api/v1/voice/transcribe/', formData, {
-          headers: { 'Content-Type': 'multipart/form-data' }
-        })
+        const res = await axios.post('/api/v1/voice/transcribe/', formData)
 
         if (res.data.text) {
           this.inputMessage = res.data.text
@@ -702,56 +688,29 @@ export default {
         }
       } catch (err) {
         console.error('STT transcribe error:', err)
-        this.messages.push({
-          sender: 'assistant',
-          text: 'Ovozli yozuvni aniqlashda muammo yuz berdi.',
-          timestamp: new Date()
-        })
+        const error = err.response?.data?.error
+        useToast().error((typeof error === 'string' && error) || "Ovozni aniqlab bo'lmadi.")
       } finally {
         this.loadingResponse = false
         this.scrollToBottom()
       }
     },
-    async speakText(text) {
-      const toast = useToast()
-      try {
+    async speakText(text, index = null) {
+      if (index !== null && this.speakingIndex === index) {
         this.stopCurrentAudio()
-
-        const res = await axios.post('/api/v1/voice/synthesize/', { text }, {
-          responseType: 'blob'
-        })
-
-        const blobUrl = URL.createObjectURL(res.data)
-        const audio = new Audio(blobUrl)
-        this.currentAudio = audio
-
-        const cleanup = () => {
-          URL.revokeObjectURL(blobUrl)
-          audio.removeEventListener('ended', cleanup)
-          audio.removeEventListener('error', cleanup)
-          if (this.currentAudio === audio) {
-            this.currentAudio = null
-          }
-        }
-
-        audio.addEventListener('ended', cleanup)
-        audio.addEventListener('error', cleanup)
-
-        await audio.play()
-      } catch (err) {
-        console.error('TTS synthesis failure:', err)
-        toast.error('Ovozli o\'qishda xatolik yuz berdi.')
+        return
       }
+      this.stopCurrentAudio()
+      this.speakingIndex = index
+      const result = await speakAll(text, () => this.speakingIndex === index)
+      if (!result.ok && this.speakingIndex === index) {
+        useToast().error(result.message || "Ovozli o'qishda xatolik yuz berdi.")
+      }
+      if (this.speakingIndex === index) this.speakingIndex = null
     },
     stopCurrentAudio() {
-      if (this.currentAudio) {
-        try {
-          this.currentAudio.pause()
-        } catch (e) {
-          console.error('Failed to pause audio:', e)
-        }
-        this.currentAudio = null
-      }
+      this.speakingIndex = null
+      stopSpeaking()
     },
     triggerQuickAction(query) {
       if (this.loadingResponse || this.pendingConfirmation) return
