@@ -3,9 +3,9 @@ from unittest import mock
 from zoneinfo import ZoneInfo
 
 from django.contrib.auth import get_user_model
+from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework import status
-from django.test import TestCase, override_settings
 from rest_framework.test import APITestCase
 
 from accounts.models import UserProfile
@@ -67,7 +67,8 @@ class AIAssistantAPITests(APITestCase):
         remind_at = timezone.now() + datetime.timedelta(days=1)
 
         proposal = AIActionProposal.objects.create(
-            conversation=self.conv_user1, intent="CREATE_REMINDER",
+            conversation=self.conv_user1,
+            intent="CREATE_REMINDER",
             entities={"title": "Ertangi majlis", "remind_at": remind_at.isoformat()},
         )
         res = self.client.post(
@@ -86,10 +87,15 @@ class AIAssistantAPITests(APITestCase):
         self.client.force_authenticate(user=self.user1)
 
         proposal = AIActionProposal.objects.create(
-            conversation=self.conv_user1, intent="CREATE_TASK",
+            conversation=self.conv_user1,
+            intent="CREATE_TASK",
             entities={"title": "Sut sotib olish", "priority": "HIGH"},
         )
-        payload = {"conversation_id": self.conv_user1.id, "proposal_id": proposal.pk, "entities": {"title": "Different"}}
+        payload = {
+            "conversation_id": self.conv_user1.id,
+            "proposal_id": proposal.pk,
+            "entities": {"title": "Different"},
+        }
         res = self.client.post("/api/v1/ai/confirm/", payload, format="json")
         self.assertEqual(res.status_code, status.HTTP_200_OK)
         replay = self.client.post("/api/v1/ai/confirm/", payload, format="json")
@@ -118,7 +124,9 @@ class AIAssistantAPITests(APITestCase):
         proposal = AIActionProposal.objects.create(
             conversation=self.conv_user1, intent="CREATE_TASK", entities={"title": "Expired"}
         )
-        AIActionProposal.objects.filter(pk=proposal.pk).update(created_at=timezone.now() - datetime.timedelta(minutes=16))
+        AIActionProposal.objects.filter(pk=proposal.pk).update(
+            created_at=timezone.now() - datetime.timedelta(minutes=16)
+        )
         response = self.client.post(
             "/api/v1/ai/confirm/", {"conversation_id": self.conv_user1.pk, "proposal_id": proposal.pk}, format="json"
         )
@@ -180,17 +188,25 @@ class AIChatContextTests(APITestCase):
         self.conversation = AIConversation.objects.create(user=self.user)
         start = timezone.now() - datetime.timedelta(hours=1)
         for i in range(12):
-            msg = AIMessage.objects.create(conversation=self.conversation, sender=AIMessage.SenderType.USER, text=f"msg {i}")
+            msg = AIMessage.objects.create(
+                conversation=self.conversation, sender=AIMessage.SenderType.USER, text=f"msg {i}"
+            )
             AIMessage.objects.filter(pk=msg.pk).update(created_at=start + datetime.timedelta(minutes=i))
         self.client.force_authenticate(user=self.user)
 
     def chat(self, now):
         provider = mock.Mock()
-        provider.generate.return_value = '{"intent": "UNKNOWN", "entities": {}, "requires_confirmation": false, "reply": "ok"}'
-        with mock.patch("ai_assistant.views.get_ai_provider", return_value=provider), \
-                mock.patch("django.utils.timezone.now", return_value=now):
+        provider.generate.return_value = (
+            '{"intent": "UNKNOWN", "entities": {}, "requires_confirmation": false, "reply": "ok"}'
+        )
+        with (
+            mock.patch("ai_assistant.views.get_ai_provider", return_value=provider),
+            mock.patch("django.utils.timezone.now", return_value=now),
+        ):
             res = self.client.post(
-                "/api/v1/ai/chat/", {"message": "yangi xabar", "conversation_id": str(self.conversation.id)}, format="json"
+                "/api/v1/ai/chat/",
+                {"message": "yangi xabar", "conversation_id": str(self.conversation.id)},
+                format="json",
             )
         self.assertEqual(res.status_code, status.HTTP_200_OK)
         prompt = provider.generate.call_args.args[0]
@@ -199,7 +215,7 @@ class AIChatContextTests(APITestCase):
 
     def test_prompt_uses_user_local_date_after_utc_midnight_gap(self):
         # 21:30 UTC on Dec 10 is already 02:30 on Dec 11 in Tashkent.
-        now = datetime.datetime(2026, 12, 10, 21, 30, tzinfo=datetime.timezone.utc)
+        now = datetime.datetime(2026, 12, 10, 21, 30, tzinfo=datetime.UTC)
         _, system_prompt = self.chat(now)
         self.assertIn("Today (Date): 2026-12-11", system_prompt)
         self.assertIn("Current Local DateTime: 2026-12-11 02:30:00", system_prompt)
@@ -213,7 +229,7 @@ class AIChatContextTests(APITestCase):
 
     def test_naive_time_is_read_in_user_timezone(self):
         parsed = _parse_robust_datetime("2026-12-11T09:00:00", ZoneInfo("Asia/Tashkent"))
-        self.assertEqual(parsed, datetime.datetime(2026, 12, 11, 4, 0, tzinfo=datetime.timezone.utc))
+        self.assertEqual(parsed, datetime.datetime(2026, 12, 11, 4, 0, tzinfo=datetime.UTC))
 
 
 class AIProviderChoiceTests(TestCase):
@@ -231,7 +247,8 @@ class GeminiProviderTests(TestCase):
         from ai_assistant.providers import GeminiProvider
 
         response = response or mock.Mock(
-            status_code=200, raise_for_status=lambda: None,
+            status_code=200,
+            raise_for_status=lambda: None,
             json=lambda: {"candidates": [{"content": {"parts": [{"text": "ok"}]}}]},
         )
         with mock.patch("ai_assistant.providers.requests.post", return_value=response) as post:
@@ -245,8 +262,9 @@ class GeminiProviderTests(TestCase):
         self.assertEqual(asked["generationConfig"]["responseMimeType"], "application/json")
 
     def test_blocked_answer_raises_a_clear_error(self):
-        blocked = mock.Mock(status_code=200, raise_for_status=lambda: None,
-                            json=lambda: {"candidates": [{"finishReason": "SAFETY"}]})
+        blocked = mock.Mock(
+            status_code=200, raise_for_status=lambda: None, json=lambda: {"candidates": [{"finishReason": "SAFETY"}]}
+        )
         with self.assertRaisesMessage(ValueError, "SAFETY"):
             self.call("x", response=blocked)
 
@@ -254,9 +272,25 @@ class GeminiProviderTests(TestCase):
         from ai_assistant.providers import GeminiProvider
 
         limited = mock.Mock(status_code=429)
-        good = mock.Mock(status_code=200, raise_for_status=lambda: None,
-                         json=lambda: {"candidates": [{"content": {"parts": [{"text": "ok"}]}}]})
-        with mock.patch("ai_assistant.providers.requests.post", side_effect=[limited, good]) as post, \
-                mock.patch("ai_assistant.providers.time.sleep"):
+        good = mock.Mock(
+            status_code=200,
+            raise_for_status=lambda: None,
+            json=lambda: {"candidates": [{"content": {"parts": [{"text": "ok"}]}}]},
+        )
+        with (
+            mock.patch("ai_assistant.providers.requests.post", side_effect=[limited, good]) as post,
+            mock.patch("ai_assistant.providers.time.sleep"),
+        ):
             self.assertEqual(GeminiProvider("k").generate("x"), "ok")
         self.assertEqual(post.call_count, 2)
+
+
+class GeminiEmptyAnswerTests(TestCase):
+    def test_finished_empty_answer_is_empty_text_not_an_error(self):
+        from ai_assistant.providers import GeminiProvider
+
+        empty = mock.Mock(
+            status_code=200, raise_for_status=lambda: None, json=lambda: {"candidates": [{"finishReason": "STOP"}]}
+        )
+        with mock.patch("ai_assistant.providers.requests.post", return_value=empty):
+            self.assertEqual(GeminiProvider("k").generate("x"), "")

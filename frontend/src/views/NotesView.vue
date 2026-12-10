@@ -131,217 +131,80 @@
         </div>
 
         <!-- Textarea -->
-
         <textarea
-
+          ref="editor"
           v-model="selectedNote.content"
-
-          placeholder="Eslatma matnini bu yerga yozing..."
-
+          placeholder="Matnni yozing yoki ovoz bilan ayting..."
           class="editor-textarea"
-
           @blur="saveNote"
         />
 
-        <hr class="divider">
-
-        <!-- Audio attachments area -->
-
-        <div class="audio-panel">
-          <h3 class="audio-panel-title">
-            Ovozli eslatmalar
-          </h3>
-
-          <!-- Recorder Control -->
-
-          <div class="voice-recorder-card">
-            <!-- Microphone Device Selection Dropdown -->
-
-            <div
-
-              v-if="audioDevices.length > 0 && !isRecording"
-
-              class="device-select-container"
+        <!-- Voice: speech becomes text in the editor; the text can be read aloud -->
+        <div class="voice-toolbar">
+          <select
+            v-if="audioDevices.length > 0 && !isRecording"
+            v-model="selectedAudioDeviceId"
+            class="device-select"
+            aria-label="Mikrofon"
+          >
+            <option value="">
+              Standart mikrofon
+            </option>
+            <option
+              v-for="device in audioDevices"
+              :key="device.deviceId"
+              :value="device.deviceId"
             >
-              <label
+              {{ device.label || `Mikrofon (${device.deviceId.slice(0, 8)}...)` }}
+            </option>
+          </select>
 
-                for="mic-select"
+          <button
+            v-if="!isRecording"
+            class="btn-record"
+            :disabled="transcribing"
+            @click="startRecording"
+          >
+            {{ transcribing ? 'Matnga aylantirilmoqda...' : '🎙️ Ovoz bilan yozish' }}
+          </button>
+          <button
+            v-else
+            class="btn-stop-record"
+            @click="stopRecording"
+          >
+            🛑 To'xtatish ({{ recordingDurationSeconds }}s)
+          </button>
 
-                class="device-label"
-              >Mikrofonni tanlang:</label>
-
-              <select
-
-                id="mic-select"
-
-                v-model="selectedAudioDeviceId"
-
-                class="device-select"
-              >
-                <option value="">
-                  Tizim tanlagan standart (Default)
-                </option>
-
-                <option
-
-                  v-for="device in audioDevices"
-
-                  :key="device.deviceId"
-
-                  :value="device.deviceId"
-                >
-                  {{ device.label || `Mikrofon (${device.deviceId.slice(0, 8)}...)` }}
-                </option>
-              </select>
-            </div>
-
-            <div class="recorder-controls">
-              <button
-
-                v-if="!isRecording"
-
-                class="btn-record"
-
-                @click="startRecording"
-              >
-                🎙️ Yozishni boshlash
-              </button>
-
-              <button
-
-                v-else
-
-                class="btn-stop-record"
-
-                @click="stopRecording"
-              >
-                🛑 Yozishni yakunlash ({{ recordingDurationSeconds }}s)
-              </button>
-            </div>
-
-            <!-- Beautiful sound wave visualizer -->
-
-            <div
-
-              v-if="isRecording"
-
-              class="audio-wave-visualizer"
-            >
-              <div
-
-                v-for="i in 12"
-
-                :key="i"
-
-                class="wave-bar"
-
-                :style="{
-
-                  transform: `scaleY(${0.15 + (audioLevel / 255) * (0.85 + Math.abs(Math.sin(i * 0.5 + audioLevel * 0.15)) * 1.5)})`,
-
-                  opacity: 0.3 + (audioLevel / 255) * 0.7
-
-                }"
-              />
-            </div>
-
-            <div
-
-              v-if="recordingBlobUrl"
-
-              class="recorder-preview"
-            >
-              <span class="preview-label">Yozuv tayyor:</span>
-
-              <audio
-
-                :src="recordingBlobUrl"
-
-                controls
-
-                class="audio-preview-player"
-              />
-
-              <button
-
-                class="btn-success"
-
-                :disabled="uploadingRecording"
-
-                @click="uploadRecording"
-              >
-                {{ uploadingRecording ? 'Yuklanmoqda...' : 'Eslatmaga yuklash' }}
-              </button>
-            </div>
-          </div>
-
-          <!-- Attachments list -->
-
-          <div class="media-assets-list">
-            <div
-
-              v-for="asset in selectedNote.media_assets"
-
-              :key="asset.id"
-
-              class="asset-item"
-            >
-              <div class="asset-meta">
-                <span class="asset-name">Yozib olingan ovoz (ID: {{ asset.id.slice(0,8) }})</span>
-
-                <span class="asset-date">{{ formatDate(asset.created_at) }}</span>
-              </div>
-
-              <audio
-
-                :src="asset.file_url || asset.file"
-
-                controls
-
-                class="asset-audio-player"
-              />
-
-              <!-- Link with reminder -->
-
-              <div class="reminder-linker">
-                <label class="linker-label">Eslatkich signalga biriktirish:</label>
-
-                <div class="linker-controls">
-                  <select
-
-                    v-model="linkedReminderMap[asset.id]"
-
-                    class="linker-select"
-                  >
-                    <option :value="null">
-                      Biriktirilmagan
-                    </option>
-
-                    <option
-
-                      v-for="rem in reminders"
-
-                      :key="rem.id"
-
-                      :value="rem.id"
-                    >
-                      {{ rem.title }} ({{ formatDate(rem.remind_at) }})
-                    </option>
-                  </select>
-
-                  <button
-
-                    class="btn-link"
-
-                    @click="linkAssetToReminder(asset.id)"
-                  >
-                    Ulash
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
+          <button
+            class="btn-link"
+            :disabled="!reading && !selectedNote.content?.trim()"
+            @click="toggleReading"
+          >
+            {{ reading ? "⏹ O'qishni to'xtatish" : "🔊 O'qib berish" }}
+          </button>
         </div>
+
+        <div
+          v-if="isRecording"
+          class="audio-wave-visualizer"
+        >
+          <div
+            v-for="i in 12"
+            :key="i"
+            class="wave-bar"
+            :style="{
+              transform: `scaleY(${0.15 + (audioLevel / 255) * (0.85 + Math.abs(Math.sin(i * 0.5 + audioLevel * 0.15)) * 1.5)})`,
+              opacity: 0.3 + (audioLevel / 255) * 0.7
+            }"
+          />
+        </div>
+        <p
+          v-if="silentWarning"
+          class="mic-warning"
+          role="alert"
+        >
+          Mikrofondan ovoz kelmayapti. Boshqa mikrofonni tanlang yoki u o'chirilmaganini tekshiring.
+        </p>
       </section>
 
       <section
@@ -351,7 +214,7 @@
         <span class="empty-icon">📝</span>
         <h3>Eslatmani boshlash yoki tanlash uchun chap paneldan foydalaning</h3>
       </section>
-    
+
 
       <!-- Custom Delete Confirmation Modal (Teleported to body for proper centering) -->
     </main>
@@ -405,6 +268,12 @@
 import axios from 'axios';
 
 import { useToast } from '../composables/useToast';
+import { speakAll, stopSpeaking } from '../composables/useSpeech';
+import { listMicrophones, loadMicId, pickMic, saveMicId } from '../composables/useMicrophone';
+
+// Below this analyser level for this long, the selected microphone is most likely silent.
+const SILENCE_LEVEL = 2;
+const SILENCE_MS = 3000;
 
 export default {
 
@@ -417,8 +286,6 @@ export default {
       mobileMenuOpen: false,
 
       notes: [],
-
-      reminders: [],
 
       selectedNote: null,
 
@@ -446,20 +313,16 @@ export default {
       recordingTimer: null,
 
       recordingDurationSeconds: 0,
-
-      recordingBlob: null,
-
-      recordingBlobUrl: null,
-
-      uploadingRecording: false,
+      transcribing: false,
+      silentWarning: false,
+      lastSoundAt: 0,
+      peakLevel: 0,
+      levelMeterLive: false,
+      reading: false,
 
       audioDevices: [],
 
       selectedAudioDeviceId: '',
-
-      // Mappings
-
-      linkedReminderMap: {},
 
       showDeleteConfirm: false,
 
@@ -469,11 +332,15 @@ export default {
 
   },
 
+  watch: {
+    selectedAudioDeviceId(id) {
+      saveMicId(id);
+    }
+  },
+
   created() {
 
     this.fetchNotes();
-
-    this.fetchReminders();
 
     this.loadAudioDevices();
 
@@ -487,6 +354,8 @@ export default {
 
   beforeUnmount() {
     this.recorderDisposed = true;
+    this.reading = false;
+    stopSpeaking();
     navigator.mediaDevices?.removeEventListener?.('devicechange', this.loadAudioDevices);
     this.clearRecorder();
   },
@@ -531,43 +400,11 @@ export default {
 
     },
 
-    async fetchReminders() {
-
-      try {
-
-        const headers = this.getHeaders();
-
-        const res = await axios.get('/api/v1/reminders/', { headers });
-
-        this.reminders = res.data;
-
-      } catch (err) {
-
-        console.error('Error fetching reminders:', err);
-
-      }
-
-    },
-
     selectNote(note) {
 
       this.selectedNote = { ...note };
-
-      // Map existing reminders if linked
-
-      if (note.media_assets) {
-
-        note.media_assets.forEach(asset => {
-
-          // Find if any reminder has this audio file
-
-          const linkedRem = this.reminders.find(r => r.audio_file === asset.id);
-
-          this.linkedReminderMap[asset.id] = linkedRem ? linkedRem.id : null;
-
-        });
-
-      }
+      this.reading = false;
+      stopSpeaking();
 
       this.clearRecorder();
 
@@ -688,20 +525,12 @@ export default {
     },
 
     async loadAudioDevices() {
-
       try {
-
-        if (!navigator.mediaDevices?.enumerateDevices) return;
-        const devices = await navigator.mediaDevices.enumerateDevices();
-
-        this.audioDevices = devices.filter(d => d.kind === 'audioinput');
-
+        this.audioDevices = await listMicrophones();
+        this.selectedAudioDeviceId = pickMic(this.audioDevices, this.selectedAudioDeviceId || loadMicId());
       } catch (err) {
-
         console.warn('Error enumerating audio devices:', err);
-
       }
-
     },
 
     // Voice execution (Modern MediaRecorder API)
@@ -709,10 +538,7 @@ export default {
     async startRecording() {
 
       this.audioChunks = [];
-
-      this.recordingBlobUrl = null;
-
-      this.recordingBlob = null;
+      this.silentWarning = false;
 
       try {
 
@@ -771,6 +597,9 @@ export default {
         const AudioContextClass = window.AudioContext || window.webkitAudioContext;
 
         this.audioContext = new AudioContextClass();
+        // Chrome may create it suspended (no user gesture left after await); a suspended analyser reads 0.
+        await this.audioContext.resume().catch(() => {});
+        this.levelMeterLive = this.audioContext.state === 'running';
 
         const source = this.audioContext.createMediaStreamSource(stream);
 
@@ -836,13 +665,18 @@ export default {
           if (!this.mediaRecorder) return;
           const actualMime = this.mediaRecorder.mimeType || 'audio/webm';
 
-          this.recordingBlob = new Blob(this.audioChunks, { type: actualMime });
+          const blob = new Blob(this.audioChunks, { type: actualMime });
 
           console.log('Recording stopped. Total chunks:', this.audioChunks.length);
 
-          console.log('Blob assembled. Size:', this.recordingBlob.size, 'bytes, Type:', actualMime);
+          console.log('Blob assembled. Size:', blob.size, 'bytes, Type:', actualMime);
 
-          this.recordingBlobUrl = URL.createObjectURL(this.recordingBlob);
+          // A silent take is not sent: Gemini would invent text for it.
+          if (this.levelMeterLive && this.peakLevel < SILENCE_LEVEL) {
+            useToast().error("Ovoz eshitilmadi. Mikrofonni tekshiring yoki boshqasini tanlang.");
+            return;
+          }
+          this.transcribeRecording(blob, actualMime);
 
 
         };
@@ -850,6 +684,8 @@ export default {
         this.mediaRecorder.start(1000); // 1-second timeslices for robust streaming capture
 
         this.isRecording = true;
+        this.lastSoundAt = performance.now();
+        this.peakLevel = 0;
 
         this.recordingDurationSeconds = 0;
 
@@ -902,6 +738,9 @@ export default {
       const average = sum / bufferLength;
 
       this.audioLevel = average;
+      if (average >= SILENCE_LEVEL) this.lastSoundAt = performance.now();
+      this.peakLevel = Math.max(this.peakLevel, average);
+      this.silentWarning = this.levelMeterLive && performance.now() - this.lastSoundAt > SILENCE_MS;
 
       this.animationFrameId = requestAnimationFrame(this.animateVisualizer);
 
@@ -953,11 +792,6 @@ export default {
 
       this.recordingDurationSeconds = 0;
 
-      if (this.recordingBlobUrl) URL.revokeObjectURL(this.recordingBlobUrl);
-      this.recordingBlobUrl = null;
-
-      this.recordingBlob = null;
-
       this.audioLevel = 0;
 
       if (this.mediaRecorder) {
@@ -996,134 +830,47 @@ export default {
 
     },
 
-    async uploadRecording() {
-
-      if (!this.selectedNote || !this.recordingBlob) return;
-
-      this.uploadingRecording = true;
-
+    async transcribeRecording(blob, mimeType) {
+      if (!this.selectedNote || !blob.size) return;
+      const toast = useToast();
+      const ext = ['wav', 'mp4', 'ogg', 'aac'].find(e => mimeType.includes(e)) || 'webm';
+      const formData = new FormData();
+      formData.append('file', blob, `voice.${ext}`);
+      this.transcribing = true;
       try {
-
-        const headers = this.getHeaders();
-
-        headers['Content-Type'] = 'multipart/form-data';
-
-        // Detect extension from MIME type to prevent playback silence container mismatch
-
-        const mimeType = this.recordingBlob.type || 'audio/webm';
-
-        let extension = 'webm';
-
-        if (mimeType.includes('wav')) extension = 'wav';
-
-        else if (mimeType.includes('mp4')) extension = 'mp4';
-
-        else if (mimeType.includes('ogg')) extension = 'ogg';
-
-        else if (mimeType.includes('aac')) extension = 'aac';
-
-        const formData = new FormData();
-
-        formData.append('file', this.recordingBlob, `voice_recording.${extension}`);
-
-        formData.append('duration', this.recordingDurationSeconds.toString());
-
-        const res = await axios.post(
-
-          `/api/v1/notes/${this.selectedNote.id}/upload-audio/`,
-
-          formData,
-
-          { headers }
-
-        );
-
-        if (!this.selectedNote.media_assets) {
-
-          this.selectedNote.media_assets = [];
-
-        }
-
-        this.selectedNote.media_assets.push(res.data);
-
-        this.linkedReminderMap[res.data.id] = null;
-
-        // Update list item too
-
-        const idx = this.notes.findIndex(n => n.id === this.selectedNote.id);
-
-        if (idx !== -1) {
-
-          this.notes[idx].media_assets = this.selectedNote.media_assets;
-
-        }
-
-        this.clearRecorder();
-
+        const res = await axios.post('/api/v1/voice/transcribe/', formData);
+        this.insertAtCursor(res.data.text);
+        await this.saveNote();
+        toast.success('Ovoz matnga aylantirildi.');
       } catch (err) {
-
-        console.error('Error uploading recording:', err);
-
+        const error = err.response?.data?.error;
+        toast.error((typeof error === 'string' && error) || 'Ovozni matnga aylantirib bo\'lmadi.');
       } finally {
-
-        this.uploadingRecording = false;
-
+        this.transcribing = false;
       }
-
     },
 
-    async linkAssetToReminder(assetId) {
+    insertAtCursor(text) {
+      const content = this.selectedNote.content || '';
+      const editor = this.$refs.editor;
+      const at = editor && document.activeElement === editor ? editor.selectionStart : content.length;
+      const before = content.slice(0, at);
+      const after = content.slice(at);
+      const glue = before && !/\s$/.test(before) ? ' ' : '';
+      this.selectedNote.content = `${before}${glue}${text}${after && !/^\s/.test(after) ? ' ' : ''}${after}`;
+    },
 
-      const reminderId = this.linkedReminderMap[assetId];
-
-      try {
-
-        const headers = this.getHeaders();
-
-        if (reminderId) {
-
-          // Put the audio attachment inside the reminder record
-
-          await axios.patch(`/api/v1/reminders/${reminderId}/`, {
-
-            audio_file: assetId
-
-          }, { headers });
-
-          alert('Muvaffaqiyatli biriktirildi!');
-
-        } else {
-
-          // If unselected, clear the relation setting
-
-          // We look for reminder that has this audio file, and clear it
-
-          const linkedRem = this.reminders.find(r => r.audio_file === assetId);
-
-          if (linkedRem) {
-
-            await axios.patch(`/api/v1/reminders/${linkedRem.id}/`, {
-
-              audio_file: null
-
-            }, { headers });
-
-            alert('Biriktiruv bekor qilindi.');
-
-          }
-
-        }
-
-        await this.fetchReminders();
-
-      } catch (err) {
-
-        console.error('Error linking reminder:', err);
-
-        alert('Eslatkichga biriktirishda xato yuz berdi.');
-
+    async toggleReading() {
+      if (this.reading) {
+        this.reading = false;
+        stopSpeaking();
+        return;
       }
-
+      if (!this.selectedNote?.content?.trim()) return;
+      this.reading = true;
+      const result = await speakAll(this.selectedNote.content, () => this.reading);
+      if (!result.ok && this.reading) useToast().error(result.message || "O'qib berishda xatolik yuz berdi.");
+      this.reading = false;
     },
 
     // Tools
@@ -1578,6 +1325,25 @@ export default {
 
   border-bottom-color: rgba(99, 102, 241, 0.4);
 
+}
+
+.voice-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  margin-top: 1rem;
+}
+
+.voice-toolbar .device-select {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.mic-warning {
+  margin-top: 0.75rem;
+  color: #fbbf24;
+  font-size: 0.9rem;
 }
 
 .editor-textarea {

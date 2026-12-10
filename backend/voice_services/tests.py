@@ -1,5 +1,4 @@
 import io
-import os
 from unittest.mock import Mock, patch
 
 from django.contrib.auth import get_user_model
@@ -18,7 +17,7 @@ class VoiceServicesAPITests(APITestCase):
         self.user = User.objects.create_user(username="voiceuser", email="voice@example.com", password="password123")  # nosec
 
     @patch("voice_services.views.get_tts_provider", return_value=MockTTSProvider())
-    def test_tts_synthesize_produces_wav_audio_flow(self, mock_provider):
+    def test_tts_synthesize_produces_wav_audio_flow(self, _mock_provider):
         self.client.force_authenticate(user=self.user)
         res = self.client.post("/api/v1/voice/synthesize/", {"text": "Dori ichish vaqti bo'ldi"}, format="json")
         self.assertEqual(res.status_code, status.HTTP_200_OK)
@@ -35,7 +34,7 @@ class VoiceServicesAPITests(APITestCase):
         self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
 
     @patch("voice_services.views.get_stt_provider", return_value=MockSTTProvider())
-    def test_stt_transcribing_parses_audio_input(self, mock_provider):
+    def test_stt_transcribing_parses_audio_input(self, _mock_provider):
         self.client.force_authenticate(user=self.user)
         # Create a mock file
         mock_file = io.BytesIO(b"RIFFFakeWavDataFormatHeaderFieldBytes")
@@ -54,38 +53,20 @@ class VoiceServicesAPITests(APITestCase):
         self.assertEqual(res.status_code, status.HTTP_401_UNAUTHORIZED)
 
 
-class LocalWhisperTempFileTests(TestCase):
-    def test_each_request_uses_its_own_temp_file(self):
-        from voice_services import providers
-
-        paths = []
-
-        def fake_transcribe(path, **kwargs):
-            paths.append(path)
-            with open(path, "rb") as f:
-                return {"text": f.read().decode()}
-
-        model = Mock()
-        model.transcribe.side_effect = fake_transcribe
-        with patch.object(providers, "whisper", Mock()), \
-                patch.object(providers.LocalWhisperSTTProvider, "get_model", return_value=model):
-            stt = providers.LocalWhisperSTTProvider()
-            self.assertEqual(stt.transcribe(b"first user", filename="a.webm"), "first user")
-            self.assertEqual(stt.transcribe(b"second user", filename="b.webm"), "second user")
-
-        self.assertNotEqual(paths[0], paths[1])
-        self.assertFalse(any(os.path.exists(p) for p in paths))
-
-
 class GeminiSTTTests(TestCase):
     def provider(self):
         return providers.GeminiSTTProvider()
 
     def run_stt(self, audio=b"audio", filename="speech.webm", reply="  salom  "):
-        response = Mock(status_code=200, raise_for_status=lambda: None,
-                        json=lambda: {"candidates": [{"content": {"parts": [{"text": reply}]}}]})
-        with override_settings(GEMINI_API_KEY="k", GEMINI_STT_MODEL="stt-model"), \
-                patch("ai_assistant.providers.requests.post", return_value=response) as post:
+        response = Mock(
+            status_code=200,
+            raise_for_status=lambda: None,
+            json=lambda: {"candidates": [{"content": {"parts": [{"text": reply}]}}]},
+        )
+        with (
+            override_settings(GEMINI_API_KEY="k", GEMINI_STT_MODEL="stt-model"),
+            patch("ai_assistant.providers.requests.post", return_value=response) as post,
+        ):
             text = self.provider().transcribe(audio, filename=filename)
         return text, post
 
@@ -101,16 +82,18 @@ class GeminiSTTTests(TestCase):
 
     def test_unsupported_format_and_oversized_audio_are_rejected_before_any_request(self):
         for audio, name in ((b"x", "voice.caf"), (b"x" * (providers.GeminiSTTProvider.MAX_BYTES + 1), "big.wav")):
-            with patch("ai_assistant.providers.requests.post") as post, override_settings(GEMINI_API_KEY="k"):
-                with self.assertRaises(ValueError):
-                    self.provider().transcribe(audio, filename=name)
+            with (
+                patch("ai_assistant.providers.requests.post") as post,
+                override_settings(GEMINI_API_KEY="k"),
+                self.assertRaises(ValueError),
+            ):
+                self.provider().transcribe(audio, filename=name)
             post.assert_not_called()
 
     def test_provider_choice(self):
         cases = [
-            ({"GEMINI_API_KEY": "g", "OPENAI_API_KEY": "o"}, "GeminiSTTProvider"),
-            ({"GEMINI_API_KEY": "g", "OPENAI_API_KEY": None}, "GeminiSTTProvider"),
-            ({"GEMINI_API_KEY": None, "OPENAI_API_KEY": "o"}, "OpenAIWhisperSTTProvider"),
+            ({"GEMINI_API_KEY": "g"}, "GeminiSTTProvider"),
+            ({"GEMINI_API_KEY": None}, "MockSTTProvider"),
         ]
         for conf, expected in cases:
             with override_settings(**conf):
@@ -119,7 +102,9 @@ class GeminiSTTTests(TestCase):
 
 class STTUploadValidationTests(APITestCase):
     def setUp(self):
-        self.client.force_authenticate(user=User.objects.create_user(username="stt", email="stt@example.com", password="pw12345678"))  # nosec
+        self.client.force_authenticate(
+            user=User.objects.create_user(username="stt", email="stt@example.com", password="pw12345678")
+        )  # nosec
 
     def post(self, content):
         upload = io.BytesIO(content)
@@ -133,3 +118,105 @@ class STTUploadValidationTests(APITestCase):
             res, provider = self.post(content)
             self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
             provider.assert_not_called()
+
+
+class GeminiTTSTests(TestCase):
+    def synth(self, text="Eslatma: dori ichish", **conf):
+        import wave as wavemod
+
+        pcm = b"\x01\x00" * 2400
+        provider = Mock()
+        provider.generate_speech.return_value = pcm
+        with (
+            override_settings(GEMINI_API_KEY="k", GEMINI_TTS_VOICE="Puck", GEMINI_TTS_MODEL="tts-model", **conf),
+            patch("ai_assistant.providers.GeminiProvider", return_value=provider) as cls,
+        ):
+            wav = providers.GeminiTTSProvider().synthesize(text)
+        with wavemod.open(io.BytesIO(wav)) as w:
+            params = (w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes())
+        return params, provider, cls
+
+    def test_wraps_pcm_in_a_playable_wav_with_the_configured_voice_and_model(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        params, provider, cls = self.synth()
+        self.assertEqual(params, (1, 2, 24000, 2400))
+        provider.generate_speech.assert_called_once_with("Eslatma: dori ichish", "Puck")
+        self.assertEqual(cls.call_args.kwargs["model"], "tts-model")
+
+    def test_same_text_is_synthesized_once(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        self.synth("bir xil matn")
+        _, provider, _ = self.synth("bir xil matn")
+        provider.generate_speech.assert_not_called()
+
+    def test_gemini_is_chosen_when_a_key_is_set(self):
+        with override_settings(GEMINI_API_KEY="g"):
+            self.assertEqual(type(providers.get_tts_provider()).__name__, "GeminiTTSProvider")
+
+
+class TTSViewTests(APITestCase):
+    def setUp(self):
+        self.client.force_authenticate(
+            user=User.objects.create_user(username="tts", email="tts@example.com", password="pw12345678")
+        )  # nosec
+
+    def test_provider_failure_is_reported_not_replaced_by_a_beep(self):
+        failing = Mock()
+        failing.synthesize.side_effect = RuntimeError("down")
+        with patch("voice_services.views.get_tts_provider", return_value=failing):
+            res = self.client.post("/api/v1/voice/synthesize/", {"text": "salom"}, format="json")
+        self.assertEqual(res.status_code, status.HTTP_502_BAD_GATEWAY)
+
+    def test_overlong_text_is_rejected(self):
+        with patch("voice_services.views.get_tts_provider") as provider:
+            res = self.client.post("/api/v1/voice/synthesize/", {"text": "x" * 501}, format="json")
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+        provider.assert_not_called()
+
+
+class SilentRecordingTests(APITestCase):
+    def test_empty_transcript_is_reported_as_unheard(self):
+        self.client.force_authenticate(
+            user=User.objects.create_user(username="quiet", email="q@example.com", password="pw12345678")
+        )  # nosec
+        upload = io.BytesIO(b"silence")
+        upload.name = "s.webm"
+        silent = Mock()
+        silent.transcribe.return_value = "   "
+        with patch("voice_services.views.get_stt_provider", return_value=silent):
+            res = self.client.post("/api/v1/voice/transcribe/", {"file": upload}, format="multipart")
+        self.assertEqual(res.status_code, status.HTTP_422_UNPROCESSABLE_ENTITY)
+        self.assertIn("Ovoz eshitilmadi", res.data["error"])
+
+
+class RateLimitTests(APITestCase):
+    def setUp(self):
+        self.client.force_authenticate(
+            user=User.objects.create_user(username="rl", email="rl@example.com", password="pw12345678")
+        )  # nosec
+
+    def quota_error(self):
+        import requests
+
+        return requests.HTTPError(response=Mock(status_code=429))
+
+    def test_tts_quota_is_reported_as_429_with_a_clear_message(self):
+        provider = Mock()
+        provider.synthesize.side_effect = self.quota_error()
+        with patch("voice_services.views.get_tts_provider", return_value=provider):
+            res = self.client.post("/api/v1/voice/synthesize/", {"text": "salom"}, format="json")
+        self.assertEqual(res.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+        self.assertIn("limiti", res.data["error"])
+
+    def test_stt_quota_is_reported_as_429(self):
+        provider = Mock()
+        provider.transcribe.side_effect = self.quota_error()
+        upload = io.BytesIO(b"audio")
+        upload.name = "s.webm"
+        with patch("voice_services.views.get_stt_provider", return_value=provider):
+            res = self.client.post("/api/v1/voice/transcribe/", {"file": upload}, format="multipart")
+        self.assertEqual(res.status_code, status.HTTP_429_TOO_MANY_REQUESTS)

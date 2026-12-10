@@ -404,6 +404,7 @@ import axios from 'axios';
 import SkeletonCard from '../components/SkeletonCard.vue';
 import AppEmptyState from '../components/AppEmptyState.vue';
 import { useToast } from '../composables/useToast';
+import { speak } from '../composables/useSpeech';
 
 export default {
   name: 'DashboardView',
@@ -513,28 +514,28 @@ export default {
       try {
         const AudioContext = window.AudioContext || window.webkitAudioContext;
         if (!AudioContext) return;
-        
+
         const ctx = new AudioContext();
         const now = ctx.currentTime;
-        
+
         // Beautiful 3-note melody: G5 (784Hz) -> C6 (1047Hz) -> E6 (1319Hz)
         const notes = [784, 1046.5, 1318.5];
         const delays = [0, 0.15, 0.3];
-        
+
         notes.forEach((freq, idx) => {
           const osc = ctx.createOscillator();
           const gainNode = ctx.createGain();
-          
+
           osc.type = 'sine';
           osc.frequency.setValueAtTime(freq, now + delays[idx]);
-          
+
           gainNode.gain.setValueAtTime(0, now + delays[idx]);
           gainNode.gain.linearRampToValueAtTime(0.12, now + delays[idx] + 0.03); // attack
           gainNode.gain.exponentialRampToValueAtTime(0.001, now + delays[idx] + 0.5); // decay
-          
+
           osc.connect(gainNode);
           gainNode.connect(ctx.destination);
-          
+
           osc.start(now + delays[idx]);
           osc.stop(now + delays[idx] + 0.6);
         });
@@ -544,31 +545,32 @@ export default {
     },
     startReminderCountdown() {
       this.stopReminderCountdown();
-      
+
       const updateCountdowns = () => {
         const now = new Date();
         const newCountdowns = {};
         let alarmTriggered = false;
-        
+
         this.reminders_today.forEach(reminder => {
           const remindTime = new Date(reminder.remind_at);
           const diff = remindTime - now;
-          
+
           if (diff <= 0) {
             newCountdowns[reminder.id] = "Vaqti keldi!";
             if (!reminder.alarmFired) {
               reminder.alarmFired = true;
               alarmTriggered = true;
-              
+
               useToast().info(`Eslatma vaqti bo'ldi: ${reminder.title}`);
               this.playReminderAlarm();
+              speak(`Eslatma: ${reminder.title}`);
               this.completeReminderSilent(reminder.id);
             }
           } else {
             const hours = Math.floor(diff / (1000 * 60 * 60));
             const minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
             const seconds = Math.floor((diff % (1000 * 60)) / 1000);
-            
+
             let text = '';
             if (hours > 0) text += `${hours}s `;
             if (minutes > 0 || hours > 0) text += `${minutes}m `;
@@ -576,16 +578,16 @@ export default {
             newCountdowns[reminder.id] = text;
           }
         });
-        
+
         this.reminderCountdowns = newCountdowns;
-        
+
         if (alarmTriggered) {
           setTimeout(() => {
             this.fetchDashboardData();
           }, 2000);
         }
       };
-      
+
       updateCountdowns();
       this.countdownIntervalId = setInterval(updateCountdowns, 1000);
     },
@@ -689,15 +691,15 @@ export default {
         }
         await axios.post('/api/v1/tasks/', payload);
         toast.success("Yangi vazifa muvaffaqiyatli qo'shildi!");
- 
+
         // Reset and refresh
         this.quickTask = { title: '', due_at: '', priority: 'medium' };
         await this.fetchDashboardData();
       } catch (err) {
         console.error('Tezkor vazifa yaratishda xatolik:', err);
-        const errMsg = err.response?.data?.due_at?.[0] || 
-                       err.response?.data?.title?.[0] || 
-                       err.response?.data?.non_field_errors?.[0] || 
+        const errMsg = err.response?.data?.due_at?.[0] ||
+                       err.response?.data?.title?.[0] ||
+                       err.response?.data?.non_field_errors?.[0] ||
                        "Vazifa yaratishda xatolik yuz berdi.";
         toast.error(errMsg);
       } finally {
@@ -731,15 +733,15 @@ export default {
         };
         await axios.post('/api/v1/reminders/', payload);
         toast.success("Yangi eslatma muvaffaqiyatli qo'shildi!");
- 
+
         // Reset and refresh
         this.quickReminder = { title: '', remind_at: '' };
         await this.fetchDashboardData();
       } catch (err) {
         console.error('Tezkor eslatma yaratishda xatolik:', err);
-        const errMsg = err.response?.data?.remind_at?.[0] || 
-                       err.response?.data?.title?.[0] || 
-                       err.response?.data?.non_field_errors?.[0] || 
+        const errMsg = err.response?.data?.remind_at?.[0] ||
+                       err.response?.data?.title?.[0] ||
+                       err.response?.data?.non_field_errors?.[0] ||
                        "Eslatma yaratishda xatolik yuz berdi.";
         toast.error(errMsg);
       } finally {

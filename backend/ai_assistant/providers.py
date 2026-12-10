@@ -44,10 +44,35 @@ class GeminiProvider(AIProviderBase):
             parts = candidates[0].get("content", {}).get("parts") if candidates else None
             if not parts:
                 reason = candidates[0].get("finishReason") if candidates else "no_candidates"
+                if reason == "STOP":
+                    return ""  # a finished but empty answer, e.g. silent audio, is not an error
                 raise ValueError(f"Gemini returned no text ({reason})")
             return parts[0]["text"]
         except Exception as e:
             logger.error(f"Gemini API request failed: {type(e).__name__}: {e}")
+            raise
+
+    def generate_speech(self, text, voice) -> bytes:
+        """Speak `text` in Uzbek; returns raw 16-bit mono PCM at 24 kHz."""
+        headers = {"Content-Type": "application/json", "x-goog-api-key": self.api_key}
+        payload = {
+            "contents": [{"parts": [{"text": f"Say naturally in Uzbek: {text}"}]}],
+            "generationConfig": {
+                "responseModalities": ["AUDIO"],
+                "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}},
+            },
+        }
+        try:
+            res = self._post(headers, payload, timeout=45)
+            res.raise_for_status()
+            candidates = res.json().get("candidates") or []
+            parts = candidates[0].get("content", {}).get("parts") if candidates else None
+            inline = parts[0].get("inlineData") if parts else None
+            if not inline:
+                raise ValueError("Gemini returned no audio")
+            return base64.b64decode(inline["data"])
+        except Exception as e:
+            logger.error(f"Gemini speech request failed: {type(e).__name__}: {e}")
             raise
 
     def _post(self, headers, payload, timeout):
@@ -60,7 +85,7 @@ class GeminiProvider(AIProviderBase):
 
 
 class MockAIProvider(AIProviderBase):
-    def generate(self, prompt, system_instruction=None) -> str:
+    def generate(self, prompt, system_instruction=None) -> str:  # noqa: ARG002, PLR0912, PLR0915 - keyword-matching fake
         # Prompt analysis to mock responses for tests and local setups
         # System instruction typically requests JSON format
         normalized = prompt.lower()

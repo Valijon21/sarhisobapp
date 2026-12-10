@@ -1,3 +1,4 @@
+import sys
 from datetime import timedelta
 from pathlib import Path
 
@@ -205,10 +206,8 @@ structlog.configure(
 )
 
 # Ensure logs directories exist
-import os
-
 LOGS_DIR = BASE_DIR / "logs"
-os.makedirs(LOGS_DIR, exist_ok=True)
+LOGS_DIR.mkdir(exist_ok=True)
 
 # Intercept and direct Django native core logs to Structlog ConsoleRenderer/JSONRenderer handlers
 LOGGING = {
@@ -218,12 +217,18 @@ LOGGING = {
         "json": {
             "()": "structlog.stdlib.ProcessorFormatter",
             "processor": structlog.processors.JSONRenderer(),
-            "foreign_pre_chain": [structlog.processors.add_log_level, structlog.processors.TimeStamper(fmt="iso", utc=True)],
+            "foreign_pre_chain": [
+                structlog.processors.add_log_level,
+                structlog.processors.TimeStamper(fmt="iso", utc=True),
+            ],
         },
         "console": {
             "()": "structlog.stdlib.ProcessorFormatter",
             "processor": structlog.dev.ConsoleRenderer(colors=True),
-            "foreign_pre_chain": [structlog.processors.add_log_level, structlog.processors.TimeStamper(fmt="iso", utc=True)],
+            "foreign_pre_chain": [
+                structlog.processors.add_log_level,
+                structlog.processors.TimeStamper(fmt="iso", utc=True),
+            ],
         },
     },
     "handlers": {
@@ -285,10 +290,9 @@ GEMINI_API_KEY = env("GEMINI_API_KEY", default=None)
 GEMINI_MODEL = env("GEMINI_MODEL", default="gemini-3.5-flash-lite")
 # Speech-to-text needs a stronger model than chat: flash-lite misheard Uzbek in our tests.
 GEMINI_STT_MODEL = env("GEMINI_STT_MODEL", default="gemini-3.6-flash")
-OPENAI_API_KEY = env("OPENAI_API_KEY", default=None)
+GEMINI_TTS_MODEL = env("GEMINI_TTS_MODEL", default="gemini-3.1-flash-tts-preview")
+GEMINI_TTS_VOICE = env("GEMINI_TTS_VOICE", default="Kore")
 
-
-import sys
 
 if "test" in sys.argv:
     CELERY_TASK_ALWAYS_EAGER = True
@@ -296,7 +300,6 @@ if "test" in sys.argv:
     REST_FRAMEWORK["DEFAULT_THROTTLE_CLASSES"] = []
     TELEGRAM_BOT_TOKEN = None
     GEMINI_API_KEY = None
-    OPENAI_API_KEY = None
 
 
 MEDIA_URL = "/media/"
@@ -309,9 +312,8 @@ CACHES = {
         "LOCATION": "esindami-local-cache",
     }
 }
-if "test" not in sys.argv:
-    if cache_url := env("CACHE_URL", default=""):
-        CACHES["default"] = {"BACKEND": "django.core.cache.backends.redis.RedisCache", "LOCATION": cache_url}
+if "test" not in sys.argv and (cache_url := env("CACHE_URL", default="")):
+    CACHES["default"] = {"BACKEND": "django.core.cache.backends.redis.RedisCache", "LOCATION": cache_url}
 
 # Production SSL & Security Headers (configured via env variables)
 SECURE_SSL_REDIRECT = env.bool("SECURE_SSL_REDIRECT", default=False)
