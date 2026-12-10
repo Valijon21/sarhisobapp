@@ -74,7 +74,7 @@ class TaskAPITests(APITestCase):
             password="testpassword123",  # nosec
             email="otheruser@example.com",
         )
-        self.create_url = reverse("task_create")
+        self.create_url = reverse("task_list_create")
 
     def test_create_task_success(self):
         self.client.force_authenticate(user=self.user)
@@ -352,7 +352,7 @@ class TaskAPITests(APITestCase):
         self.client.force_authenticate(user=self.user)
         long_desc = "d" * 5001
         data = {"title": "Long Description Task", "description": long_desc}
-        url = reverse("task_create")
+        url = reverse("task_list_create")
         response = self.client.post(url, data)
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn("description", response.data)
@@ -490,3 +490,26 @@ class TaskAPITests(APITestCase):
 
         self.assertFalse(TaskAttachment.objects.filter(id=attachment.id).exists())
         self.assertFalse(os.path.exists(file_path))
+
+
+class TaskAttachmentFileCleanupTests(TestCase):
+    def test_deleting_task_removes_attachment_files(self):
+        import os
+        import tempfile
+
+        from django.core.files.base import ContentFile
+        from django.test import override_settings
+
+        from tasks.models import TaskAttachment
+
+        with tempfile.TemporaryDirectory() as media_root, override_settings(MEDIA_ROOT=media_root):
+            user = User.objects.create_user(username="files", email="files@example.com", password="pw12345678")  # nosec
+            task = Task.objects.create(user=user, title="With file")
+            attachment = TaskAttachment(task=task, filename="a.txt", file_size=3)
+            attachment.file.save("a.txt", ContentFile(b"abc"))
+            path = attachment.file.path
+            self.assertTrue(os.path.exists(path))
+
+            task.delete()  # cascade: TaskAttachment.delete() is not called here
+
+            self.assertFalse(os.path.exists(path))

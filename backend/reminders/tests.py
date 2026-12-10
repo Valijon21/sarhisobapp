@@ -86,7 +86,7 @@ class ReminderAPITests(APITestCase):
         self.client.force_authenticate(user=self.user)
         remind_time = timezone.now() + timedelta(hours=5)
         data = {"title": "Future Reminder", "remind_at": remind_time.isoformat(), "task": str(self.task.id)}
-        url = reverse("reminder_create")
+        url = reverse("reminder_list_create")
         response = self.client.post(url, data)
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertEqual(response.data["title"], "Future Reminder")
@@ -96,7 +96,7 @@ class ReminderAPITests(APITestCase):
         self.client.force_authenticate(user=self.user)
         remind_time = timezone.now() - timedelta(hours=1)
         data = {"title": "Past Reminder", "remind_at": remind_time.isoformat()}
-        url = reverse("reminder_create")
+        url = reverse("reminder_list_create")
         response = self.client.post(url, data)
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn("remind_at", response.data)
@@ -105,7 +105,7 @@ class ReminderAPITests(APITestCase):
         self.client.force_authenticate(user=self.user)
         remind_time = timezone.now() + timedelta(hours=5)
         data = {"title": "Invalid Task Reminder", "remind_at": remind_time.isoformat(), "task": str(self.other_task.id)}
-        url = reverse("reminder_create")
+        url = reverse("reminder_list_create")
         response = self.client.post(url, data)
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn("task", response.data)
@@ -148,12 +148,12 @@ class ReminderAPITests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data["title"], "Target Reminder")
 
-        url_update = reverse("reminder_update", kwargs={"pk": reminder.id})
+        url_update = reverse("reminder_detail", kwargs={"pk": reminder.id})
         response_update = self.client.patch(url_update, {"title": "Updated Title"})
         self.assertEqual(response_update.status_code, status.HTTP_200_OK)
         self.assertEqual(response_update.data["title"], "Updated Title")
 
-        url_delete = reverse("reminder_delete", kwargs={"pk": reminder.id})
+        url_delete = reverse("reminder_detail", kwargs={"pk": reminder.id})
         response_delete = self.client.delete(url_delete)
         self.assertEqual(response_delete.status_code, status.HTTP_204_NO_CONTENT)
         self.assertFalse(Reminder.objects.filter(id=reminder.id).exists())
@@ -168,11 +168,11 @@ class ReminderAPITests(APITestCase):
         response = self.client.get(url_detail)
         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
 
-        url_update = reverse("reminder_update", kwargs={"pk": other_reminder.id})
+        url_update = reverse("reminder_detail", kwargs={"pk": other_reminder.id})
         response_update = self.client.patch(url_update, {"title": "Hack title"})
         self.assertEqual(response_update.status_code, status.HTTP_404_NOT_FOUND)
 
-        url_delete = reverse("reminder_delete", kwargs={"pk": other_reminder.id})
+        url_delete = reverse("reminder_detail", kwargs={"pk": other_reminder.id})
         response_delete = self.client.delete(url_delete)
         self.assertEqual(response_delete.status_code, status.HTTP_404_NOT_FOUND)
 
@@ -358,7 +358,7 @@ class RecurringReminderAPITests(APITestCase):
             "recurrence_rule": {"recurrence_type": "weekly", "interval": 2, "days_of_week": "1,4"},
             "remind_at": (timezone.now() + timedelta(hours=5)).isoformat(),
         }
-        url = reverse("reminder_create")
+        url = reverse("reminder_list_create")
         response = self.client.post(url, data, format="json")
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertEqual(response.data["recurrence_type"], "weekly")
@@ -369,7 +369,7 @@ class RecurringReminderAPITests(APITestCase):
     def test_create_reminder_with_offset(self):
         self.client.force_authenticate(user=self.user)
         data = {"title": "API Offset", "task": str(self.task.id), "pre_reminder_offset": "00:15:00"}
-        url = reverse("reminder_create")
+        url = reverse("reminder_list_create")
         response = self.client.post(url, data, format="json")
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
 

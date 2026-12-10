@@ -44,20 +44,6 @@ class ReminderListCreateView(APIView):
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
 
-class ReminderCreateView(APIView):
-    permission_classes = (permissions.IsAuthenticated,)
-
-    def post(self, request):
-        serializer = ReminderSerializer(data=request.data, context={"request": request})
-        if not serializer.is_valid():
-            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-
-        reminder = serializer.save(user=request.user)
-        logger.info("Eslatma yaratildi", user=request.user.email, reminder_id=str(reminder.id))
-
-        return Response(serializer.data, status=status.HTTP_201_CREATED)
-
-
 class ReminderDetailView(APIView):
     permission_classes = (permissions.IsAuthenticated,)
 
@@ -79,30 +65,6 @@ class ReminderDetailView(APIView):
     def delete(self, request, pk):
         reminder = get_object_or_404(Reminder, id=pk, user=request.user)
         logger.info("Eslatma o'chirilmoqda via DetailView", user=request.user.email, reminder_id=str(reminder.id))
-        reminder.delete()
-        return Response(status=status.HTTP_204_NO_CONTENT)
-
-
-class ReminderUpdateView(APIView):
-    permission_classes = (permissions.IsAuthenticated,)
-
-    def patch(self, request, pk):
-        reminder = get_object_or_404(Reminder, id=pk, user=request.user)
-        serializer = ReminderSerializer(reminder, data=request.data, partial=True, context={"request": request})
-        if not serializer.is_valid():
-            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-
-        reminder = serializer.save()
-        logger.info("Eslatma tahrirlandi", user=request.user.email, reminder_id=str(reminder.id))
-        return Response(serializer.data, status=status.HTTP_200_OK)
-
-
-class ReminderDeleteView(APIView):
-    permission_classes = (permissions.IsAuthenticated,)
-
-    def delete(self, request, pk):
-        reminder = get_object_or_404(Reminder, id=pk, user=request.user)
-        logger.info("Eslatma o'chirilmoqda", user=request.user.email, reminder_id=str(reminder.id))
         reminder.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
@@ -166,35 +128,4 @@ class ReminderCompleteView(APIView):
         }
         return Response(res_data, status=status.HTTP_200_OK)
 
-
-class ReminderShareView(APIView):
-    permission_classes = (permissions.IsAuthenticated,)
-
-    def post(self, request, pk):
-        from django.contrib.auth import get_user_model
-        from reminders.models import ReminderShare
-
-        User = get_user_model()
-        reminder = get_object_or_404(Reminder, id=pk, user=request.user)
-        email = request.data.get("email", "").strip()
-
-        if not email:
-            return Response({"error": "Foydalanuvchi emaili kiritilmadi."}, status=status.HTTP_400_BAD_REQUEST)
-
-        try:
-            target_user = User.objects.get(email=email)
-        except User.DoesNotExist:
-            return Response({"error": f"'{email}' pochtali foydalanuvchi topilmadi."}, status=status.HTTP_404_NOT_FOUND)
-
-        if target_user == request.user:
-            return Response({"error": "Eslatmani o'zingizga ulasha olmaysiz."}, status=status.HTTP_400_BAD_REQUEST)
-
-        share, created = ReminderShare.objects.get_or_create(
-            reminder=reminder, shared_with=target_user, defaults={"shared_by": request.user}
-        )
-
-        return Response(
-            {"message": f"Eslatma {target_user.email} bilan muvaffaqiyatli ulashildi!"},
-            status=status.HTTP_200_OK,
-        )
 

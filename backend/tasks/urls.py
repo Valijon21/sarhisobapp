@@ -4,7 +4,6 @@ from tasks.views import (
     TaskAttachmentDeleteView,
     TaskAttachmentUploadView,
     TaskCompleteView,
-    TaskCreateView,
     TaskDeleteView,
     TaskListCreateView,
     TaskUpdateView,
@@ -12,7 +11,6 @@ from tasks.views import (
 
 urlpatterns = [
     path("", TaskListCreateView.as_view(), name="task_list_create"),
-    path("create/", TaskCreateView.as_view(), name="task_create"),
     path("<uuid:pk>/update/", TaskUpdateView.as_view(), name="task_update"),
     path("<uuid:pk>/delete/", TaskDeleteView.as_view(), name="task_delete"),
     path("<uuid:pk>/complete/", TaskCompleteView.as_view(), name="task_complete"),

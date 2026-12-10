@@ -20,20 +20,6 @@ def cascade_task_status(task, new_status):
         cascade_task_status(subtask, new_status)
 
 
-class TaskCreateView(APIView):
-    permission_classes = (permissions.IsAuthenticated,)
-
-    def post(self, request):
-        serializer = TaskSerializer(data=request.data, context={"request": request})
-        if not serializer.is_valid():
-            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-
-        task = serializer.save(user=request.user)
-        logger.info("Vazifa muvaffaqiyatli yaratildi", user=request.user.email, task_id=str(task.id))
-
-        return Response(serializer.data, status=status.HTTP_201_CREATED)
-
-
 class TaskUpdateView(APIView):
     permission_classes = (permissions.IsAuthenticated,)
 

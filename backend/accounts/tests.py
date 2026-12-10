@@ -54,7 +54,6 @@ class PasswordlessAuthenticationTests(APITestCase):
         self.verify_url = reverse("verify")
         self.login_url = reverse("login")
         self.logout_url = reverse("logout")
-        self.password_reset_url = reverse("password_reset")
         self.profile_url = reverse("profile")
         self.register_data = {"first_name": "Valisher", "last_name": "Nazarov", "telegram_handle": "valisher_tg"}
 
@@ -280,54 +279,6 @@ class PasswordlessAuthenticationTests(APITestCase):
         logout_data = {"refresh": "some_token"}
         response = self.client.post(self.logout_url, logout_data, format="json")
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
-
-    def test_password_reset_request_success(self):
-        # Register and verify to become active
-        self.client.post(self.register_url, self.register_data, format="json")
-        user = User.objects.get(username="valisher_tg")
-        user.is_active = True
-        user.save()
-
-        # Clear old OTP
-        user.profile.otp_code = None
-        user.profile.save()
-
-        reset_data = {"telegram_handle": "valisher_tg"}
-        response = self.client.post(self.password_reset_url, reset_data, format="json")
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.data["telegram_handle"], "valisher_tg")
-        self.assertEqual(response.data["telegram_dispatch"], "sent")
-
-        user.profile.refresh_from_db()
-        self.assertIsNotNone(user.profile.otp_code)
-        self.assertIsNotNone(user.profile.otp_expiry)
-
-    def test_password_reset_request_unregistered_telegram_handle_fails(self):
-        reset_data = {"telegram_handle": "unregistered_tg"}
-        response = self.client.post(self.password_reset_url, reset_data, format="json")
-        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-        self.assertIn("telegram_handle", response.data)
-
-    def test_password_reset_verify_success(self):
-        # Register and activate
-        self.client.post(self.register_url, self.register_data, format="json")
-        user = User.objects.get(username="valisher_tg")
-        user.is_active = True
-        user.save()
-
-        # Request password reset
-        reset_data = {"telegram_handle": "valisher_tg"}
-        self.client.post(self.password_reset_url, reset_data, format="json")
-
-        user.profile.refresh_from_db()
-        otp_code = user.profile.otp_code
-
-        verify_data = {"telegram_handle": "valisher_tg", "otp_code": otp_code}
-        response = self.client.post(self.verify_url, verify_data, format="json")
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertIn("access", response.data)
-        self.assertIn("refresh", response.data)
-        self.assertEqual(response.data["user"]["telegram_handle"], "valisher_tg")
 
     def test_get_profile_success(self):
         # Register and verify to get authenticated tokens

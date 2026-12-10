@@ -72,18 +72,6 @@ class LogoutSerializer(serializers.Serializer):
         return attrs
 
 
-class PasswordResetSerializer(serializers.Serializer):
-    telegram_handle = serializers.CharField(max_length=150, required=True)
-
-    def validate_telegram_handle(self, value):
-        if (
-            not User.objects.filter(username=value.lower()).exists()
-            and not UserProfile.objects.filter(telegram_handle__iexact=value).exists()
-        ):
-            raise serializers.ValidationError("This Telegram handle is not registered.")
-        return value
-
-
 class UserProfileSerializer(serializers.Serializer):
     first_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
     last_name = serializers.CharField(max_length=150, required=False, allow_blank=True)

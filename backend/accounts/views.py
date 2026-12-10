@@ -21,7 +21,6 @@ from accounts.models import TelegramChat, UserProfile, UserSession
 from accounts.serializers import (
     LoginSerializer,
     LogoutSerializer,
-    PasswordResetSerializer,
     RegisterSerializer,
     RevokeSessionSerializer,
     UserProfileSerializer,
@@ -380,73 +379,6 @@ class CookieTokenRefreshView(APIView):
             )
             
         return response
-
-
-class PasswordResetRequestView(APIView):
-    authentication_classes = ()
-    permission_classes = (permissions.AllowAny,)
-    throttle_scope = "auth"
-
-    def post(self, request):
-        serializer = PasswordResetSerializer(data=request.data)
-        if not serializer.is_valid():
-            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-
-        telegram_handle = serializer.validated_data["telegram_handle"]
-
-        try:
-            user = User.objects.filter(username=telegram_handle.lower()).first()
-            if not user:
-                profile = UserProfile.objects.filter(telegram_handle__iexact=telegram_handle).first()
-                if profile:
-                    user = profile.user
-            if not user:
-                raise User.DoesNotExist()
-            profile = user.profile
-        except (User.DoesNotExist, UserProfile.DoesNotExist):
-            return Response({"error": "Foydalanuvchi topilmadi."}, status=status.HTTP_404_NOT_FOUND)
-
-        # Generate a 6-digit verification code (cryptographically secure)
-        otp_code = f"{secrets.randbelow(900000) + 100000}"
-        otp_expiry = timezone.now() + timezone.timedelta(minutes=5)
-
-        # Update profile with OTP
-        profile.otp_code = otp_code
-        profile.otp_expiry = otp_expiry
-        profile.otp_attempts = 0
-        profile.save(update_fields=["otp_code", "otp_expiry", "otp_attempts"])
-
-        # Ensure chat_id is linked
-        chat_id = profile.telegram_chat_id
-        if not chat_id:
-            chat_id = get_telegram_chat_id(telegram_handle)
-            if chat_id:
-                profile.telegram_chat_id = chat_id
-                profile.save(update_fields=["telegram_chat_id"])
-
-        if not chat_id:
-            return Response(
-                {"error": "Telegram botimiz orqali parolni tiklash uchun avval botga kirib /start tugmasini bosing."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        # Send OTP
-        dispatch_success = send_telegram_otp(chat_id, otp_code, profile.telegram_handle)
-
-        logger.info(
-            "Foydalanuvchi parolni tiklash so'rovini yubordi, tasdiqlash kodi yuborildi",
-            username=user.username,
-            telegram=profile.telegram_handle,
-        )
-
-        return Response(
-            {
-                "message": "Tasdiqlash kodi Telegram orqali yuborildi.",
-                "telegram_handle": telegram_handle,
-                "telegram_dispatch": "sent" if dispatch_success else "failed",
-            },
-            status=status.HTTP_200_OK,
-        )
 
 
 class UserProfileView(APIView):
