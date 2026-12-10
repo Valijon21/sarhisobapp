@@ -138,8 +138,9 @@ class NotesAPITests(APITestCase):
             self.client.force_authenticate(user=self.user1)
             owner = self.client.get(url, HTTP_ACCEPT="audio/wav")
             self.assertEqual(owner.status_code, status.HTTP_200_OK)
+            # Reading the stream closes the response; an extra close() fires request_finished and, on
+            # Postgres, closes the test transaction's connection.
             self.assertEqual(b"".join(owner.streaming_content), b"audio")
-            owner.close()
 
             self.client.force_authenticate(user=self.user2)
             self.assertEqual(self.client.get(url).status_code, status.HTTP_404_NOT_FOUND)
@@ -147,7 +148,7 @@ class NotesAPITests(APITestCase):
             ReminderShare.objects.create(reminder=reminder, shared_by=self.user1, shared_with=self.user2)
             shared = self.client.get(url)
             self.assertEqual(shared.status_code, status.HTTP_200_OK)
-            shared.close()
+            self.assertEqual(b"".join(shared.streaming_content), b"audio")
 
     def test_media_upload_requires_owned_note(self):
         self.client.force_authenticate(user=self.user1)
