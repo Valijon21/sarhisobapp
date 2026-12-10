@@ -142,6 +142,10 @@ async def handle_message(message: Message):
         )
     except Exception:
         logger.exception("Failed to process message in Telegram Bot", sender_id=chat_id)
+        try:
+            await message.answer("Kod yuborishda xatolik yuz berdi. Birozdan keyin qayta urinib ko'ring.")
+        except Exception:
+            logger.exception("Failed to send error reply in Telegram Bot", sender_id=chat_id)
 
 
 @router.callback_query(F.data == "renew_otp", F.message.chat.type == ChatType.PRIVATE)
@@ -165,8 +169,9 @@ async def handle_renew_otp(callback: CallbackQuery):
             text, reply_markup = get_bot_login_response(otp_code, telegram_handle)
             markup = InlineKeyboardMarkup.model_validate(reply_markup)
 
-            await callback.message.edit_text(text=text, reply_markup=markup)
+            # Answer before the slower edit: Telegram rejects callback answers after a short timeout.
             await callback.answer(text="Kod muvaffaqiyatli yangilandi! / Code successfully renewed!")
+            await callback.message.edit_text(text=text, reply_markup=markup)
             logger.info("Completed OTP renewal updates on existing message", telegram_chat_id=chat_id)
         else:
             await callback.answer(text="Foydalanuvchi topilmadi! / User not found!")
