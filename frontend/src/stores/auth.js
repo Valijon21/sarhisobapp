@@ -56,6 +56,17 @@ export const useAuthStore = defineStore('auth', {
                 this.loading = false
             }
         },
+        async telegramLinkLogin(token) {
+            this.loading = true
+            try {
+                const response = await axios.post('/api/auth/telegram-login/', { token })
+                this.markLoggedIn()
+                this.user = response.data.user
+                return this.user
+            } finally {
+                this.loading = false
+            }
+        },
         async fetchUserProfile() {
             try {
                 const response = await axios.get('/api/auth/profile/')
@@ -85,7 +96,8 @@ const isAuthEndpoint = (url) => {
     return url && (
         url.includes('/api/auth/login/') ||
         url.includes('/api/auth/token/refresh/') ||
-        url.includes('/api/auth/verify/')
+        url.includes('/api/auth/verify/') ||
+        url.includes('/api/auth/telegram-login/')
     )
 }
 

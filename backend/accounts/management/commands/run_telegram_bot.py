@@ -91,7 +91,7 @@ def save_otp(profile):
     profile.otp_attempts = 0
     profile.save(update_fields=["otp_code", "otp_expiry", "otp_attempts"])
     logger.info("Generated and saved new login OTP", username=profile.telegram_handle, otp_expiry=str(otp_expiry))
-    return otp_code
+    return otp_code, profile.issue_login_token()
 
 
 generate_and_save_otp = sync_to_async(save_otp)
@@ -107,7 +107,7 @@ def renew_otp_by_chat_id(chat_id):
     if not profile:
         logger.warning("Failed to renew OTP: No user profile linked to Telegram chat ID", telegram_chat_id=chat_id)
         return None
-    return save_otp(profile), profile.telegram_handle
+    return *save_otp(profile), profile.telegram_handle
 
 
 @router.message(F.chat.type == ChatType.PRIVATE)
@@ -128,11 +128,11 @@ async def handle_message(message: Message):
         # Process ORM tasks in threads
         profile = await get_or_register_user(from_user, chat_id)
         if profile is None:
-            await message.answer("Bu foydalanuvchi nomi boshqa Sarhisob akkauntiga bog‘langan.")
+            await message.answer("Bu foydalanuvchi nomi boshqa Sarhisob akkauntiga bog'langan.")
             return
-        otp_code = await generate_and_save_otp(profile)
+        otp_code, login_token = await generate_and_save_otp(profile)
 
-        text, reply_markup = get_bot_login_response(otp_code, profile.telegram_handle)
+        text, reply_markup = get_bot_login_response(otp_code, profile.telegram_handle, login_token)
         markup = InlineKeyboardMarkup.model_validate(reply_markup)
         await message.answer(text=text, reply_markup=markup)
         logger.info(
@@ -165,8 +165,8 @@ async def handle_renew_otp(callback: CallbackQuery):
         result = await renew_otp_by_chat_id(chat_id)
 
         if result:
-            otp_code, telegram_handle = result
-            text, reply_markup = get_bot_login_response(otp_code, telegram_handle)
+            otp_code, login_token, telegram_handle = result
+            text, reply_markup = get_bot_login_response(otp_code, telegram_handle, login_token)
             markup = InlineKeyboardMarkup.model_validate(reply_markup)
 
             # Answer before the slower edit: Telegram rejects callback answers after a short timeout.
@@ -183,7 +183,7 @@ async def handle_renew_otp(callback: CallbackQuery):
 class Command(BaseCommand):
     help = "Runs an asynchronous Telegram Bot polling agent using aiogram and django sync_to_async ORM queries"
 
-    def handle(self, *args, **options):
+    def handle(self, *_args, **_options):
         bot_token = getattr(settings, "TELEGRAM_BOT_TOKEN", None)
         if not bot_token:
             raise CommandError("TELEGRAM_BOT_TOKEN is not configured.")

@@ -1,6 +1,6 @@
 from html import escape
-from urllib.parse import parse_qsl, urlencode, urlsplit
 from ipaddress import ip_address
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 import requests
 import structlog
@@ -52,12 +52,12 @@ def send_telegram_reminder(chat_id: str, title: str, message: str) -> int:
     if response.status_code == 429:
         parameters = data.get("parameters") if isinstance(data, dict) else None
         retry_after = parameters.get("retry_after") if isinstance(parameters, dict) else None
-        delay = max(1, retry_after) if type(retry_after) is int else 60
+        delay = max(1, retry_after) if isinstance(retry_after, int) and not isinstance(retry_after, bool) else 60
         raise TelegramDeliveryError("telegram_rate_limited", retry_after=delay)
     if response.status_code == 200 and isinstance(data, dict) and data.get("ok") is True:
         result = data.get("result")
         message_id = result.get("message_id") if isinstance(result, dict) else None
-        if type(message_id) is int and message_id > 0:
+        if isinstance(message_id, int) and not isinstance(message_id, bool) and message_id > 0:
             return message_id
     if 400 <= response.status_code < 500:
         raise TelegramDeliveryError(f"telegram_rejected_{response.status_code}")
@@ -82,18 +82,20 @@ def format_otp_message(otp_code: str, telegram_handle: str | None = None) -> str
     )
 
 
-def get_otp_login_url(telegram_handle=None) -> str:
+def get_otp_login_url(telegram_handle=None, login_token=None) -> str:
     login_url = settings.FRONTEND_LOGIN_URL
     if not telegram_handle:
         return login_url
     parsed = urlsplit(login_url)
     query = dict(parse_qsl(parsed.query, keep_blank_values=True))
     query["login"] = signing.dumps(telegram_handle, salt=LOGIN_LINK_SALT)
+    if login_token:
+        query["token"] = login_token
     return parsed._replace(query=urlencode(query)).geturl()
 
 
-def get_bot_login_response(otp_code, telegram_handle):
-    login_url = get_otp_login_url(telegram_handle)
+def get_bot_login_response(otp_code, telegram_handle, login_token=None):
+    login_url = get_otp_login_url(telegram_handle, login_token)
     markup = get_otp_reply_markup(login_url=login_url)
     text = format_otp_message(otp_code, telegram_handle)
     if urlsplit(login_url).hostname in {"localhost", "127.0.0.1", "::1"}:
@@ -114,7 +116,7 @@ def get_otp_reply_markup(*, include_renew=True, telegram_handle=None, login_url=
     except ValueError:
         public_host = "." in host and not host.endswith((".local", ".localhost"))
     if parsed.scheme == "https" and public_host:
-        buttons.insert(0, {"text": "Login ↗", "url": login_url})
+        buttons.insert(0, {"text": "🔐 Saytga kirish", "url": login_url})
     return {"inline_keyboard": [buttons] if buttons else []}
 
 

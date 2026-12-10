@@ -77,3 +77,19 @@ class GlobalExceptionHandlerTests(TestCase):
         self.assertEqual(response.data["error"]["code"], "server_error")
         self.assertIn("contact support", response.data["error"]["message"].lower())
         self.assertIn("request_id", response.data["error"])
+
+
+class TelegramLoginButtonTests(TestCase):
+    @override_settings(FRONTEND_LOGIN_URL="https://sarhisob.uz/login")
+    def test_public_https_link_becomes_a_login_button_carrying_the_token(self):
+        text, markup = get_bot_login_response("123456", "valijon", "tok123")
+        button = markup["inline_keyboard"][0][0]
+        self.assertEqual(button["text"], "🔐 Saytga kirish")
+        self.assertIn("token=tok123", button["url"])
+        self.assertIn("123456", text)  # the code stays as a fallback
+
+    @override_settings(FRONTEND_LOGIN_URL="http://localhost:3000/login")
+    def test_localhost_keeps_the_link_as_text(self):
+        text, markup = get_bot_login_response("123456", "valijon", "tok123")
+        self.assertNotIn("url", markup["inline_keyboard"][0][0])
+        self.assertIn("token=tok123", text)

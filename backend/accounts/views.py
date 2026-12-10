@@ -147,7 +147,9 @@ class VerifyOTPView(APIView):
         ip_address = BaseThrottle().get_ident(request)
         ip_key = f"otp_ip_attempts:{ip_address}"
         if cache.get(ip_key, 0) >= 10:
-            return Response({"error": "Juda ko'p urinish. Keyinroq urinib ko'ring."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+            return Response(
+                {"error": "Juda ko'p urinish. Keyinroq urinib ko'ring."}, status=status.HTTP_429_TOO_MANY_REQUESTS
+            )
 
         profiles = UserProfile.objects.select_for_update()
         profile = profiles.filter(telegram_handle__iexact=handle).first()
@@ -168,66 +170,117 @@ class VerifyOTPView(APIView):
         profile.otp_expiry = None
         profile.otp_attempts = 0
         profile.save(update_fields=["otp_code", "otp_expiry", "otp_attempts"])
-        user = profile.user
-        if not user.is_active:
-            user.is_active = True
-            user.save(update_fields=["is_active"])
-
-        # Generate JWT Tokens
-        refresh = RefreshToken.for_user(user)
-
-        user_agent = request.META.get("HTTP_USER_AGENT", "")
-
-        session = UserSession.objects.create(
-            user=user, refresh_token_id=refresh.payload["jti"], ip_address=ip_address, user_agent=user_agent
-        )
-        refresh["session_id"] = str(session.id)
-
-        logger.info("Foydalanuvchi muvaffaqiyatli kirish qildi", username=user.username)
-
-        response = Response(
-            {
-                "message": "Ro'yxatdan o'tish muvaffaqiyatli yakunlandi.",
-                "refresh": str(refresh),
-                "access": str(refresh.access_token),
-                "user": {
-                    "id": str(user.id),
-                    "email": user.email,
-                    "first_name": user.first_name,
-                    "last_name": user.last_name,
-                    "telegram_handle": profile.telegram_handle,
-                },
-            },
-            status=status.HTTP_200_OK,
-        )
-
-        # Set HTTP-Only, Secure, Lax cookies
-        response.set_cookie(
-            key="access_token",
-            value=str(refresh.access_token),
-            httponly=True,
-            secure=settings.SESSION_COOKIE_SECURE,
-            samesite="Lax",
-            max_age=3600 * 24, # 1 day
-        )
-        response.set_cookie(
-            key="refresh_token",
-            value=str(refresh),
-            httponly=True,
-            secure=settings.SESSION_COOKIE_SECURE,
-            samesite="Lax",
-            max_age=3600 * 24 * 7, # 7 days
-        )
-        return response
+        return login_response(request, profile, ip_address)
 
     @staticmethod
     def invalid_code(ip_key):
-        if not cache.add(ip_key, 1, timeout=300):
-            try:
-                cache.incr(ip_key)
-            except ValueError:
-                cache.add(ip_key, 1, timeout=300)
-        return Response({"error": "Tasdiqlash kodi noto'g'ri yoki muddati o'tgan."}, status=status.HTTP_400_BAD_REQUEST)
+        return count_failed_attempt(ip_key)
+
+
+LINK_EXPIRED = "Login havolasi eskirgan yoki ishlatilgan. Botdan yangisini oling."
+
+
+def count_failed_attempt(ip_key, message="Tasdiqlash kodi noto'g'ri yoki muddati o'tgan."):
+    if not cache.add(ip_key, 1, timeout=300):
+        try:
+            cache.incr(ip_key)
+        except ValueError:
+            cache.add(ip_key, 1, timeout=300)
+    return Response({"error": message}, status=status.HTTP_400_BAD_REQUEST)
+
+
+def login_response(request, profile, ip_address):
+    """Activate the user, open a session and set the auth cookies (code login and one-click login)."""
+    user = profile.user
+    if not user.is_active:
+        user.is_active = True
+        user.save(update_fields=["is_active"])
+
+    # Generate JWT Tokens
+    refresh = RefreshToken.for_user(user)
+
+    user_agent = request.META.get("HTTP_USER_AGENT", "")
+
+    session = UserSession.objects.create(
+        user=user, refresh_token_id=refresh.payload["jti"], ip_address=ip_address, user_agent=user_agent
+    )
+    refresh["session_id"] = str(session.id)
+
+    logger.info("Foydalanuvchi muvaffaqiyatli kirish qildi", username=user.username)
+
+    response = Response(
+        {
+            "message": "Ro'yxatdan o'tish muvaffaqiyatli yakunlandi.",
+            "refresh": str(refresh),
+            "access": str(refresh.access_token),
+            "user": {
+                "id": str(user.id),
+                "email": user.email,
+                "first_name": user.first_name,
+                "last_name": user.last_name,
+                "telegram_handle": profile.telegram_handle,
+            },
+        },
+        status=status.HTTP_200_OK,
+    )
+
+    # Set HTTP-Only, Secure, Lax cookies
+    response.set_cookie(
+        key="access_token",
+        value=str(refresh.access_token),
+        httponly=True,
+        secure=settings.SESSION_COOKIE_SECURE,
+        samesite="Lax",
+        max_age=3600 * 24,  # 1 day
+    )
+    response.set_cookie(
+        key="refresh_token",
+        value=str(refresh),
+        httponly=True,
+        secure=settings.SESSION_COOKIE_SECURE,
+        samesite="Lax",
+        max_age=3600 * 24 * 7,  # 7 days
+    )
+    return response
+
+
+class TelegramLinkLoginView(APIView):
+    """One-click login from the bot's button. POST only: Telegram's link preview sends GET requests."""
+
+    authentication_classes = ()
+    permission_classes = (permissions.AllowAny,)
+    throttle_scope = "auth"
+
+    @transaction.atomic
+    def post(self, request):
+        if "Origin" in request.headers or "Sec-Fetch-Site" in request.headers:
+            enforce_cookie_csrf(request)
+        ip_address = BaseThrottle().get_ident(request)
+        ip_key = f"otp_ip_attempts:{ip_address}"
+        if cache.get(ip_key, 0) >= 10:
+            return Response(
+                {"error": "Juda ko'p urinish. Keyinroq urinib ko'ring."}, status=status.HTTP_429_TOO_MANY_REQUESTS
+            )
+
+        token = request.data.get("token")
+        if not isinstance(token, str) or not 20 <= len(token) <= 100:
+            return count_failed_attempt(ip_key, LINK_EXPIRED)
+        profile = (
+            UserProfile.objects.select_for_update()
+            .filter(login_token_hash=UserProfile.hash_login_token(token), login_token_expiry__gt=timezone.now())
+            .first()
+        )
+        if profile is None:
+            return count_failed_attempt(ip_key, LINK_EXPIRED)
+
+        # Single use: the link and the code sent with it both stop working.
+        profile.login_token_hash = None
+        profile.login_token_expiry = None
+        profile.otp_code = None
+        profile.otp_expiry = None
+        profile.otp_attempts = 0
+        profile.save(update_fields=["login_token_hash", "login_token_expiry", "otp_code", "otp_expiry", "otp_attempts"])
+        return login_response(request, profile, ip_address)
 
 
 class LoginRequestView(APIView):
@@ -330,7 +383,7 @@ class CookieTokenRefreshView(APIView):
 
     authentication_classes = ()
 
-    def get_authenticate_header(self, request):
+    def get_authenticate_header(self, _request):
         return 'Bearer realm="api"'
 
     @transaction.atomic
@@ -364,9 +417,9 @@ class CookieTokenRefreshView(APIView):
                 httponly=True,
                 secure=settings.SESSION_COOKIE_SECURE,
                 samesite="Lax",
-                max_age=3600 * 24, # 1 day
+                max_age=3600 * 24,  # 1 day
             )
-        
+
         new_refresh = res_data.get("refresh")
         if new_refresh:
             response.set_cookie(
@@ -375,9 +428,9 @@ class CookieTokenRefreshView(APIView):
                 httponly=True,
                 secure=settings.SESSION_COOKIE_SECURE,
                 samesite="Lax",
-                max_age=3600 * 24 * 7, # 7 days
+                max_age=3600 * 24 * 7,  # 7 days
             )
-            
+
         return response
 
 
