@@ -1,5 +1,7 @@
 from django.contrib.auth import get_user_model
 from django.db import models
+from django.db.models.signals import post_delete
+from django.dispatch import receiver
 
 from common.models import UUIDModel
 
@@ -56,7 +58,9 @@ class TaskAttachment(UUIDModel):
     def __str__(self):
         return self.filename
 
-    def delete(self, *args, **kwargs):
-        if self.file:
-            self.file.delete(save=False)
-        super().delete(*args, **kwargs)
+
+@receiver(post_delete, sender=TaskAttachment)
+def delete_attachment_file(sender, instance, **kwargs):
+    # A model delete() override does not run on cascades (task or user deleted), leaving files on disk.
+    if instance.file:
+        instance.file.delete(save=False)

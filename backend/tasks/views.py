@@ -1,9 +1,10 @@
 import structlog
-from django.db.models import Case, IntegerField, Q, Value, When
+from django.db.models import Case, Count, IntegerField, Q, Value, When
 from django.shortcuts import get_object_or_404
 from rest_framework import permissions, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from common.pagination import OptionalPageNumberPagination
 
 from tasks.models import Task, TaskAttachment, TaskStatus
 from tasks.serializers import TaskAttachmentSerializer, TaskSerializer
@@ -17,20 +18,6 @@ def cascade_task_status(task, new_status):
         subtask.status = new_status
         subtask.save()
         cascade_task_status(subtask, new_status)
-
-
-class TaskCreateView(APIView):
-    permission_classes = (permissions.IsAuthenticated,)
-
-    def post(self, request):
-        serializer = TaskSerializer(data=request.data, context={"request": request})
-        if not serializer.is_valid():
-            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-
-        task = serializer.save(user=request.user)
-        logger.info("Vazifa muvaffaqiyatli yaratildi", user=request.user.email, task_id=str(task.id))
-
-        return Response(serializer.data, status=status.HTTP_201_CREATED)
 
 
 class TaskUpdateView(APIView):
@@ -153,8 +140,11 @@ class TaskListCreateView(APIView):
             # Default ordering
             queryset = queryset.order_by("created_at")
 
-        serializer = TaskSerializer(queryset, many=True, context={"request": request})
-        return Response(serializer.data, status=status.HTTP_200_OK)
+        queryset = queryset.annotate(
+            subtasks_total=Count("subtasks"),
+            completed_subtasks_total=Count("subtasks", filter=Q(subtasks__status=TaskStatus.COMPLETED)),
+        ).prefetch_related("attachments")
+        return OptionalPageNumberPagination().list_response(queryset, request, TaskSerializer)
 
     def post(self, request):
         serializer = TaskSerializer(data=request.data, context={"request": request})

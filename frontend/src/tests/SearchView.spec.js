@@ -11,6 +11,16 @@ vi.mock('axios', () => {
     }
 })
 
+// Mock auth store for AppSidebar components
+vi.mock('../stores/auth', () => {
+    return {
+        useAuthStore: () => ({
+            logout: vi.fn(),
+            user: { first_name: 'Test', last_name: 'User', telegram_handle: 'testuser' }
+        })
+    }
+})
+
 describe('SearchView.vue UI and Filters', () => {
     const mountComponent = () => {
         return mount(SearchView, {

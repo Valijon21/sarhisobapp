@@ -4,6 +4,7 @@ from rest_framework import permissions, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from common.pagination import OptionalPageNumberPagination
 from reminders.models import Reminder, ReminderStatus
 from reminders.serializers import ReminderSerializer
 from reminders.services import snooze_reminder, trigger_reminder_occurrence
@@ -15,7 +16,9 @@ class ReminderListCreateView(APIView):
     permission_classes = (permissions.IsAuthenticated,)
 
     def get(self, request):
-        queryset = Reminder.objects.filter(user=request.user)
+        from django.db.models import Q
+
+        queryset = Reminder.objects.filter(Q(user=request.user) | Q(shares__shared_with=request.user)).distinct()
 
         # Filter by status
         status_filter = request.query_params.get("status")
@@ -27,8 +30,8 @@ class ReminderListCreateView(APIView):
         if task_filter:
             queryset = queryset.filter(task_id=task_filter)
 
-        serializer = ReminderSerializer(queryset, many=True, context={"request": request})
-        return Response(serializer.data, status=status.HTTP_200_OK)
+        return OptionalPageNumberPagination().list_response(queryset, request, ReminderSerializer)
+
 
     def post(self, request):
         serializer = ReminderSerializer(data=request.data, context={"request": request})
@@ -37,20 +40,6 @@ class ReminderListCreateView(APIView):
 
         reminder = serializer.save(user=request.user)
         logger.info("Eslatma yaratildi via ListCreateView", user=request.user.email, reminder_id=str(reminder.id))
-
-        return Response(serializer.data, status=status.HTTP_201_CREATED)
-
-
-class ReminderCreateView(APIView):
-    permission_classes = (permissions.IsAuthenticated,)
-
-    def post(self, request):
-        serializer = ReminderSerializer(data=request.data, context={"request": request})
-        if not serializer.is_valid():
-            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-
-        reminder = serializer.save(user=request.user)
-        logger.info("Eslatma yaratildi", user=request.user.email, reminder_id=str(reminder.id))
 
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
@@ -76,30 +65,6 @@ class ReminderDetailView(APIView):
     def delete(self, request, pk):
         reminder = get_object_or_404(Reminder, id=pk, user=request.user)
         logger.info("Eslatma o'chirilmoqda via DetailView", user=request.user.email, reminder_id=str(reminder.id))
-        reminder.delete()
-        return Response(status=status.HTTP_204_NO_CONTENT)
-
-
-class ReminderUpdateView(APIView):
-    permission_classes = (permissions.IsAuthenticated,)
-
-    def patch(self, request, pk):
-        reminder = get_object_or_404(Reminder, id=pk, user=request.user)
-        serializer = ReminderSerializer(reminder, data=request.data, partial=True, context={"request": request})
-        if not serializer.is_valid():
-            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-
-        reminder = serializer.save()
-        logger.info("Eslatma tahrirlandi", user=request.user.email, reminder_id=str(reminder.id))
-        return Response(serializer.data, status=status.HTTP_200_OK)
-
-
-class ReminderDeleteView(APIView):
-    permission_classes = (permissions.IsAuthenticated,)
-
-    def delete(self, request, pk):
-        reminder = get_object_or_404(Reminder, id=pk, user=request.user)
-        logger.info("Eslatma o'chirilmoqda", user=request.user.email, reminder_id=str(reminder.id))
         reminder.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
@@ -162,3 +127,5 @@ class ReminderCompleteView(APIView):
             "next": ReminderSerializer(next_reminder, context={"request": request}).data if next_reminder else None,
         }
         return Response(res_data, status=status.HTTP_200_OK)
+
+

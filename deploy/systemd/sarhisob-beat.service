@@ -1,0 +1,16 @@
+[Unit]
+Description=Sarhisob Celery beat scheduler
+After=network-online.target redis-server.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=sarhisob
+WorkingDirectory=/opt/sarhisob/backend
+ExecStart=/opt/sarhisob/venv/bin/celery -A config beat --loglevel=info -s /var/lib/sarhisob/celerybeat-schedule
+Restart=always
+RestartSec=5
+StateDirectory=sarhisob
+
+[Install]
+WantedBy=multi-user.target

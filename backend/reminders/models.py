@@ -72,13 +72,23 @@ class Reminder(UUIDModel):
         db_table = "reminder"
         ordering = ["remind_at"]
 
-    def save(self, *args, **kwargs):
-        if self.task and self.task.due_at and self.pre_reminder_offset:
-            self.remind_at = self.task.due_at - self.pre_reminder_offset
-        super().save(*args, **kwargs)
-
     def __str__(self):
         return f"{self.title} at {self.remind_at}"
+
+
+class ReminderShare(UUIDModel):
+    reminder = models.ForeignKey(Reminder, on_delete=models.CASCADE, related_name="shares")
+    shared_by = models.ForeignKey(User, on_delete=models.CASCADE, related_name="shared_reminders_sent")
+    shared_with = models.ForeignKey(User, on_delete=models.CASCADE, related_name="shared_reminders_received")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "reminder_share"
+        unique_together = ("reminder", "shared_with")
+
+    def __str__(self):
+        return f"Reminder '{self.reminder.title}' shared with {self.shared_with.email}"
+
 
 
 from django.db.models.signals import post_save
@@ -88,9 +98,14 @@ from django.dispatch import receiver
 @receiver(post_save, sender=Task)
 def update_task_reminders(sender, instance, **kwargs):
     """
-    If a task's due_at has been updated, automatically adjust the remind_at times
-    for all associated reminders that use a pre-reminder offset.
+    If a task's due_at has been updated, move upcoming reminders that use a pre-reminder offset.
+    Sent, missed and snoozed reminders keep their time.
     """
-    reminders = instance.reminders.filter(pre_reminder_offset__isnull=False)
+    if not instance.due_at:
+        return
+    reminders = instance.reminders.filter(pre_reminder_offset__isnull=False, status=ReminderStatus.PENDING)
     for reminder in reminders:
-        reminder.save()
+        remind_at = instance.due_at - reminder.pre_reminder_offset
+        if reminder.remind_at != remind_at:
+            reminder.remind_at = remind_at
+            reminder.save(update_fields=["remind_at", "updated_at"])

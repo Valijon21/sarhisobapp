@@ -1,7 +1,10 @@
 import datetime
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.utils import timezone
+from accounts.models import UserProfile
+from productivity_analytics.services import get_productivity_stats
 from rest_framework import status
 from rest_framework.test import APITestCase
 
@@ -100,6 +103,19 @@ class ProductivityAnalyticsAPITests(APITestCase):
         # 30 days history logs
         self.assertEqual(len(data["daily_history"]), 30)
 
+    def test_report_uses_local_midnight_and_filters_the_selected_window(self):
+        UserProfile.objects.update_or_create(user=self.user1, defaults={"timezone": "Asia/Tashkent"})
+        now = datetime.datetime(2026, 12, 9, 20, 30, tzinfo=datetime.timezone.utc)
+        Task.objects.filter(user=self.user1).update(created_at=now - datetime.timedelta(days=35))
+        Task.objects.filter(pk=self.task1.pk).update(created_at=now, updated_at=now)
+
+        with patch("productivity_analytics.services.timezone.now", return_value=now):
+            report = get_productivity_stats(self.user1, "month")
+
+        self.assertEqual(report["tasks"]["total"], 1)
+        self.assertEqual(report["daily_history"][-1]["date"], "2026-12-10")
+        self.assertEqual(report["daily_history"][-1]["completed_tasks"], 1)
+
     def test_analytics_user_isolation(self):
         # Authenticated as User 2
         self.client.force_authenticate(user=self.user2)
@@ -123,7 +139,9 @@ class ProductivityAnalyticsAPITests(APITestCase):
         res1 = self.client.get("/api/v1/analytics/stats/", {"range": "week"}, format="json")
         self.assertEqual(res1.status_code, status.HTTP_200_OK)
 
-        cache_key = f"user_analytics_{self.user1.id}_week"
+        from common.local_time import user_localdate, user_timezone
+
+        cache_key = f"user_analytics_{self.user1.id}_week_{user_timezone(self.user1)}_{user_localdate(self.user1)}"
         cached_data = cache.get(cache_key)
         self.assertIsNotNone(cached_data)
         self.assertEqual(cached_data["tasks"]["total"], 3)
@@ -142,3 +160,10 @@ class ProductivityAnalyticsAPITests(APITestCase):
         res3 = self.client.get("/api/v1/analytics/stats/", {"range": "week"}, format="json")
         self.assertEqual(res3.status_code, status.HTTP_200_OK)
         self.assertEqual(res3.data["tasks"]["total"], 4)
+
+    def test_ai_insights_endpoint(self):
+        self.client.force_authenticate(user=self.user1)
+        res = self.client.get("/api/v1/analytics/ai-insights/", {"range": "week"}, format="json")
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertIn("insights", res.data)
+        self.assertTrue(len(res.data["insights"]) > 0)

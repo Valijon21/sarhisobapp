@@ -106,7 +106,7 @@ def global_search(user, query, item_type="all", filters=None):
                 )
 
         # Sort recent items by updated_at (newest first)
-        results.sort(key=lambda x: x["meta"].get("updated_at", ""), reverse=True)
+        results.sort(key=lambda x: (x["meta"].get("updated_at", ""), x["id"]), reverse=True)
         return results
 
     # 1. Search Tasks
@@ -209,5 +209,5 @@ def global_search(user, query, item_type="all", filters=None):
             )
 
     # Sort descending by relevance score, then alphabetically by title
-    results.sort(key=lambda x: (-x["score"], x["title"].lower()))
+    results.sort(key=lambda x: (-x["score"], x["title"].lower(), x["id"]))
     return results

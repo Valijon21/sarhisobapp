@@ -1,6 +1,11 @@
+from datetime import timedelta
+
+from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
 
+from notes.models import MediaAsset
+from notes.serializers import MediaAssetSerializer
 from reminders.models import RecurrenceRule, RecurrenceType, Reminder
 
 
@@ -50,6 +55,10 @@ class ReminderSerializer(serializers.ModelSerializer):
     remind_at = serializers.DateTimeField(required=False)
     recurrence_rule = RecurrenceRuleSerializer(required=False, allow_null=True)
     pre_reminder_offset = serializers.DurationField(required=False, allow_null=True)
+    audio_file = serializers.PrimaryKeyRelatedField(
+        queryset=MediaAsset.objects.all(), required=False, allow_null=True
+    )
+    audio_file_detail = serializers.SerializerMethodField()
 
     class Meta:
         model = Reminder
@@ -61,6 +70,8 @@ class ReminderSerializer(serializers.ModelSerializer):
             "recurrence_type",
             "recurrence_rule",
             "pre_reminder_offset",
+            "audio_file",
+            "audio_file_detail",
             "snooze_count",
             "status",
             "task",
@@ -94,7 +105,8 @@ class ReminderSerializer(serializers.ModelSerializer):
         if new_remind_at:
             original_remind_at = instance.remind_at if instance else None
             if original_remind_at is None or new_remind_at != original_remind_at:
-                if new_remind_at < timezone.now():
+                # Include a 1-minute tolerance for network lag & clock drift
+                if new_remind_at < timezone.now() - timedelta(minutes=1):
                     raise serializers.ValidationError({"remind_at": "Eslatish vaqti kelajakda bo'lishi lozim."})
 
         return attrs
@@ -106,6 +118,17 @@ class ReminderSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError("Vazifa topilmadi yoki sizda ruxsat yo'q.")
         return value
 
+    def validate_audio_file(self, value):
+        if value is not None and value.user_id != self.context["request"].user.id:
+            raise serializers.ValidationError("Audio fayl topilmadi yoki sizda ruxsat yo'q.")
+        return value
+
+    def get_audio_file_detail(self, reminder):
+        if reminder.audio_file and reminder.audio_file.user_id == reminder.user_id:
+            return MediaAssetSerializer(reminder.audio_file, context=self.context).data
+        return None
+
+    @transaction.atomic
     def create(self, validated_data):
         user = self.context["request"].user
         recurrence_rule_data = validated_data.pop("recurrence_rule", None)
@@ -128,8 +151,10 @@ class ReminderSerializer(serializers.ModelSerializer):
         reminder = Reminder.objects.create(**validated_data)
         return reminder
 
+    @transaction.atomic
     def update(self, instance, validated_data):
         user = self.context["request"].user
+        remove_recurrence = "recurrence_rule" in validated_data and validated_data["recurrence_rule"] is None
         recurrence_rule_data = validated_data.pop("recurrence_rule", None)
 
         if recurrence_rule_data is not None:
@@ -144,12 +169,9 @@ class ReminderSerializer(serializers.ModelSerializer):
                 instance.recurrence_rule = rule
 
             instance.recurrence_type = instance.recurrence_rule.recurrence_type
-        elif "recurrence_rule" in validated_data and validated_data["recurrence_rule"] is None:
-            # If explicit null passed, delete the rule
-            if instance.recurrence_rule:
-                instance.recurrence_rule.delete()
+        elif remove_recurrence:
             instance.recurrence_rule = None
-            instance.recurrence_type = RecurrenceType.ONE_TIME
+            validated_data["recurrence_type"] = RecurrenceType.ONE_TIME
 
         # Update remaining fields
         for attr, val in validated_data.items():

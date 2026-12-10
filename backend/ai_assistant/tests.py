@@ -1,11 +1,16 @@
 import datetime
+from unittest import mock
+from zoneinfo import ZoneInfo
 
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 from rest_framework import status
+from django.test import TestCase, override_settings
 from rest_framework.test import APITestCase
 
-from ai_assistant.models import AIConversation, AIMessage
+from accounts.models import UserProfile
+from ai_assistant.models import AIActionProposal, AIConversation, AIMessage
+from ai_assistant.views import _parse_robust_datetime
 from reminders.models import Reminder
 from tasks.models import Task
 
@@ -61,13 +66,13 @@ class AIAssistantAPITests(APITestCase):
         self.client.force_authenticate(user=self.user1)
         remind_at = timezone.now() + datetime.timedelta(days=1)
 
+        proposal = AIActionProposal.objects.create(
+            conversation=self.conv_user1, intent="CREATE_REMINDER",
+            entities={"title": "Ertangi majlis", "remind_at": remind_at.isoformat()},
+        )
         res = self.client.post(
             "/api/v1/ai/confirm/",
-            {
-                "conversation_id": self.conv_user1.id,
-                "intent": "CREATE_REMINDER",
-                "entities": {"title": "Ertangi majlis", "remind_at": remind_at.isoformat()},
-            },
+            {"conversation_id": self.conv_user1.id, "proposal_id": proposal.pk},
             format="json",
         )
         self.assertEqual(res.status_code, status.HTTP_200_OK)
@@ -80,16 +85,15 @@ class AIAssistantAPITests(APITestCase):
     def test_confirmation_lifecycle_creates_task(self):
         self.client.force_authenticate(user=self.user1)
 
-        res = self.client.post(
-            "/api/v1/ai/confirm/",
-            {
-                "conversation_id": self.conv_user1.id,
-                "intent": "CREATE_TASK",
-                "entities": {"title": "Sut sotib olish", "priority": "HIGH"},
-            },
-            format="json",
+        proposal = AIActionProposal.objects.create(
+            conversation=self.conv_user1, intent="CREATE_TASK",
+            entities={"title": "Sut sotib olish", "priority": "HIGH"},
         )
+        payload = {"conversation_id": self.conv_user1.id, "proposal_id": proposal.pk, "entities": {"title": "Different"}}
+        res = self.client.post("/api/v1/ai/confirm/", payload, format="json")
         self.assertEqual(res.status_code, status.HTTP_200_OK)
+        replay = self.client.post("/api/v1/ai/confirm/", payload, format="json")
+        self.assertEqual(replay.data, res.data)
 
         # Verify database task created
         self.assertEqual(Task.objects.filter(user=self.user1).count(), 1)
@@ -108,3 +112,151 @@ class AIAssistantAPITests(APITestCase):
         # Should return 404 since conv_user1 is owned by User 1
         self.assertEqual(res.status_code, status.HTTP_404_NOT_FOUND)
         self.assertEqual(Task.objects.filter(user=self.user1).count(), 0)
+
+    def test_expired_proposal_does_not_create_task(self):
+        self.client.force_authenticate(user=self.user1)
+        proposal = AIActionProposal.objects.create(
+            conversation=self.conv_user1, intent="CREATE_TASK", entities={"title": "Expired"}
+        )
+        AIActionProposal.objects.filter(pk=proposal.pk).update(created_at=timezone.now() - datetime.timedelta(minutes=16))
+        response = self.client.post(
+            "/api/v1/ai/confirm/", {"conversation_id": self.conv_user1.pk, "proposal_id": proposal.pk}, format="json"
+        )
+        self.assertEqual(response.status_code, status.HTTP_410_GONE)
+        self.assertFalse(Task.objects.filter(user=self.user1).exists())
+
+    def test_conversation_list_detail_lifecycle(self):
+        self.client.force_authenticate(user=self.user1)
+
+        # 1. List conversations (should contain conv_user1)
+        res = self.client.get("/api/v1/ai/conversations/")
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(res.data), 1)
+        self.assertEqual(res.data[0]["id"], str(self.conv_user1.id))
+        self.assertEqual(res.data[0]["title"], "Yangi suhbat")
+
+        # 2. Add a message to conv_user1 and check title
+        AIMessage.objects.create(
+            conversation=self.conv_user1,
+            sender=AIMessage.SenderType.USER,
+            text="Bugun sut sotib olishim kerak",
+        )
+        res = self.client.get("/api/v1/ai/conversations/")
+        self.assertEqual(res.data[0]["title"], "Bugun sut sotib olishim kerak...")
+
+        # 3. Create a new conversation session
+        res = self.client.post("/api/v1/ai/conversations/")
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        new_conv_id = res.data["id"]
+
+        # List should now have 2 conversations
+        res = self.client.get("/api/v1/ai/conversations/")
+        self.assertEqual(len(res.data), 2)
+
+        # 4. Get messages of the new empty conversation
+        res = self.client.get(f"/api/v1/ai/conversations/{new_conv_id}/")
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(res.data), 0)
+
+        # Get messages of conv_user1 (should have 1 user message)
+        res = self.client.get(f"/api/v1/ai/conversations/{self.conv_user1.id}/")
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(res.data), 1)
+        self.assertEqual(res.data[0]["text"], "Bugun sut sotib olishim kerak")
+
+        # 5. Delete a conversation
+        res = self.client.delete(f"/api/v1/ai/conversations/{new_conv_id}/")
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+
+        # List should have 1 conversation again
+        res = self.client.get("/api/v1/ai/conversations/")
+        self.assertEqual(len(res.data), 1)
+
+
+class AIChatContextTests(APITestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="ctx", email="ctx@example.com", password="password123")  # nosec
+        UserProfile.objects.create(user=self.user, timezone="Asia/Tashkent")
+        self.conversation = AIConversation.objects.create(user=self.user)
+        start = timezone.now() - datetime.timedelta(hours=1)
+        for i in range(12):
+            msg = AIMessage.objects.create(conversation=self.conversation, sender=AIMessage.SenderType.USER, text=f"msg {i}")
+            AIMessage.objects.filter(pk=msg.pk).update(created_at=start + datetime.timedelta(minutes=i))
+        self.client.force_authenticate(user=self.user)
+
+    def chat(self, now):
+        provider = mock.Mock()
+        provider.generate.return_value = '{"intent": "UNKNOWN", "entities": {}, "requires_confirmation": false, "reply": "ok"}'
+        with mock.patch("ai_assistant.views.get_ai_provider", return_value=provider), \
+                mock.patch("django.utils.timezone.now", return_value=now):
+            res = self.client.post(
+                "/api/v1/ai/chat/", {"message": "yangi xabar", "conversation_id": str(self.conversation.id)}, format="json"
+            )
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        prompt = provider.generate.call_args.args[0]
+        system_prompt = provider.generate.call_args.kwargs["system_instruction"]
+        return prompt, system_prompt
+
+    def test_prompt_uses_user_local_date_after_utc_midnight_gap(self):
+        # 21:30 UTC on Dec 10 is already 02:30 on Dec 11 in Tashkent.
+        now = datetime.datetime(2026, 12, 10, 21, 30, tzinfo=datetime.timezone.utc)
+        _, system_prompt = self.chat(now)
+        self.assertIn("Today (Date): 2026-12-11", system_prompt)
+        self.assertIn("Current Local DateTime: 2026-12-11 02:30:00", system_prompt)
+        self.assertIn("Asia/Tashkent (UTC+05:00)", system_prompt)
+
+    def test_prompt_history_has_latest_messages_once(self):
+        prompt, _ = self.chat(timezone.now())
+        self.assertIn("msg 11", prompt)
+        self.assertNotIn("msg 1\n", prompt)
+        self.assertEqual(prompt.count("yangi xabar"), 1)
+
+    def test_naive_time_is_read_in_user_timezone(self):
+        parsed = _parse_robust_datetime("2026-12-11T09:00:00", ZoneInfo("Asia/Tashkent"))
+        self.assertEqual(parsed, datetime.datetime(2026, 12, 11, 4, 0, tzinfo=datetime.timezone.utc))
+
+
+class AIProviderChoiceTests(TestCase):
+    def test_gemini_when_a_key_is_set_otherwise_mock(self):
+        from ai_assistant.providers import get_ai_provider
+
+        with override_settings(GEMINI_API_KEY="g"):
+            self.assertEqual(type(get_ai_provider()).__name__, "GeminiProvider")
+        with override_settings(GEMINI_API_KEY=None):
+            self.assertEqual(type(get_ai_provider()).__name__, "MockAIProvider")
+
+
+class GeminiProviderTests(TestCase):
+    def call(self, prompt, system="", response=None):
+        from ai_assistant.providers import GeminiProvider
+
+        response = response or mock.Mock(
+            status_code=200, raise_for_status=lambda: None,
+            json=lambda: {"candidates": [{"content": {"parts": [{"text": "ok"}]}}]},
+        )
+        with mock.patch("ai_assistant.providers.requests.post", return_value=response) as post:
+            result = GeminiProvider("k").generate(prompt, system_instruction=system)
+        return result, post.call_args.kwargs["json"]
+
+    def test_json_mode_only_when_json_is_requested(self):
+        _, plain = self.call("Give a short markdown tip", "Write markdown")
+        _, asked = self.call("x", "Always output a JSON object")
+        self.assertNotIn("generationConfig", plain)
+        self.assertEqual(asked["generationConfig"]["responseMimeType"], "application/json")
+
+    def test_blocked_answer_raises_a_clear_error(self):
+        blocked = mock.Mock(status_code=200, raise_for_status=lambda: None,
+                            json=lambda: {"candidates": [{"finishReason": "SAFETY"}]})
+        with self.assertRaisesMessage(ValueError, "SAFETY"):
+            self.call("x", response=blocked)
+
+    def test_rate_limit_is_retried_once(self):
+        from ai_assistant.providers import GeminiProvider
+
+        limited = mock.Mock(status_code=429)
+        good = mock.Mock(status_code=200, raise_for_status=lambda: None,
+                         json=lambda: {"candidates": [{"content": {"parts": [{"text": "ok"}]}}]})
+        with mock.patch("ai_assistant.providers.requests.post", side_effect=[limited, good]) as post, \
+                mock.patch("ai_assistant.providers.time.sleep"):
+            self.assertEqual(GeminiProvider("k").generate("x"), "ok")
+        self.assertEqual(post.call_count, 2)

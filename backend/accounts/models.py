@@ -3,6 +3,8 @@ from django.db import models
 
 from common.models import UUIDModel
 
+DEFAULT_TIMEZONE = "Asia/Tashkent"
+
 
 class User(AbstractUser, UUIDModel):
     email = models.EmailField(unique=True)
@@ -16,12 +18,12 @@ class User(AbstractUser, UUIDModel):
 
 class UserProfile(UUIDModel):
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="profile")
-    timezone = models.CharField(max_length=150, default="UTC")
+    timezone = models.CharField(max_length=150, default=DEFAULT_TIMEZONE)
     telegram_handle = models.CharField(max_length=150, blank=True, null=True, unique=True)
     telegram_chat_id = models.CharField(max_length=100, blank=True, null=True)
     otp_code = models.CharField(max_length=6, blank=True, null=True)
     otp_expiry = models.DateTimeField(blank=True, null=True)
-    email_notifications = models.BooleanField(default=True)
+    otp_attempts = models.PositiveSmallIntegerField(default=0)
     telegram_notifications = models.BooleanField(default=True)
     in_app_notifications = models.BooleanField(default=True)
     browser_notifications = models.BooleanField(default=True)

@@ -22,6 +22,8 @@ __pycache__/
 
 # Local databases / user data
 db.sqlite3
+*.db
+backend/db.sqlite3
 
 # Log files
 *.log
@@ -34,13 +36,49 @@ test_run_new.log
 scan_output.txt
 report.json
 token_out.txt
+backend/beat_out.txt
+backend/test_output.txt
+backend/test_output_utf8.txt
+backend/test_search.log
+backend/test_tracelogs.txt
 
 # Local environment variables
 .env
 backend/.env
 frontend/.env
+*.env.*
 *.local
+
+# Build outputs and temporary scripts
+*.apk
+frontend/dist/
+frontend/test_parse.js
+f7ee.mjs
+*.timestamp-*.mjs
+vite.config.js.timestamp*
+backend/celerybeat-schedule*
+backend/test.mp3
+
+# AI agent configs, rules, and internal planning files
+.agents/
+AGENT_OPERATING_RULES.md
+docs/
+/tasks/
+TASK_INDEX.md
+
+# Local scripts and scratch folders
+get_tokens.py
+tmp/
 
 # OS files
 .DS_Store
 Thumbs.db
+
+# Local scratch output
+backend/attachments/
+backend/test_out*.txt
+frontend/eslint_errors.txt
+frontend/read_log_errors.js
+git_log_output.txt
+verify_output*.txt
+/a

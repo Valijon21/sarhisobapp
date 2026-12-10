@@ -1,8 +1,11 @@
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 
+from django.db.models import Count
+from django.db.models.functions import TruncDate
 from django.utils import timezone
 
-from habits.models import Habit, HabitCompletion
+from common.local_time import user_timezone
+from habits.models import Habit, HabitCompletion, RecurrenceType
 from reminders.models import Reminder, ReminderStatus
 from tasks.models import Task, TaskStatus
 
@@ -14,11 +17,14 @@ def get_productivity_stats(user, range_type="week"):
     else:
         days_limit = 7
 
-    start_date = (now - timedelta(days=days_limit - 1)).date()
-    end_date = now.date()
+    tz = user_timezone(user)
+    end_date = timezone.localdate(now, tz)
+    start_date = end_date - timedelta(days=days_limit - 1)
+    start_at = datetime.combine(start_date, time.min, tzinfo=tz)
+    end_at = datetime.combine(end_date + timedelta(days=1), time.min, tzinfo=tz)
 
     # 1. Task Statistics
-    tasks_qs = Task.objects.filter(user=user)
+    tasks_qs = Task.objects.filter(user=user, created_at__gte=start_at, created_at__lt=end_at)
     total_tasks = tasks_qs.count()
     completed_tasks = tasks_qs.filter(status=TaskStatus.COMPLETED).count()
     in_progress_tasks = tasks_qs.filter(status=TaskStatus.IN_PROGRESS).count()
@@ -30,7 +36,7 @@ def get_productivity_stats(user, range_type="week"):
     completion_rate = round((completed_tasks / total_tasks * 100), 1) if total_tasks > 0 else 0.0
 
     # 2. Reminder Statistics
-    reminders_qs = Reminder.objects.filter(user=user)
+    reminders_qs = Reminder.objects.filter(user=user, remind_at__gte=start_at, remind_at__lt=end_at)
 
     sent_reminders = reminders_qs.filter(status=ReminderStatus.SENT).count()
     snoozed_reminders = reminders_qs.filter(status=ReminderStatus.SNOOZED).count()
@@ -63,25 +69,33 @@ def get_productivity_stats(user, range_type="week"):
     ).count()
 
     # Maximum possible completions in range = active_habits * days_limit
-    possible_completions = active_habits * days_limit
+    possible_completions = sum(
+        (days_limit + 6) // 7 if habit.recurrence_type == RecurrenceType.WEEKLY else days_limit
+        for habit in habits_qs
+    )
     habit_compliance_rate = (
         round((completions_in_range / possible_completions * 100), 1) if possible_completions > 0 else 0.0
     )
 
     # 4. Time series report data (daily logs)
+    task_counts = dict(
+        Task.objects.filter(user=user, status=TaskStatus.COMPLETED, updated_at__gte=start_at, updated_at__lt=end_at)
+        .annotate(day=TruncDate("updated_at", tzinfo=tz)).values("day").annotate(total=Count("id"))
+        .values_list("day", "total")
+    )
+    habit_counts = dict(
+        HabitCompletion.objects.filter(habit__user=user, completed_date__range=(start_date, end_date))
+        .values("completed_date").annotate(total=Count("id")).values_list("completed_date", "total")
+    )
     daily_history = []
     current_date = start_date
     while current_date <= end_date:
-        tasks_count = Task.objects.filter(user=user, status=TaskStatus.COMPLETED, updated_at__date=current_date).count()
-
-        habits_count = HabitCompletion.objects.filter(habit__user=user, completed_date=current_date).count()
-
         daily_history.append(
             {
                 "date": current_date.isoformat(),
                 "display_date": current_date.strftime("%d-%b"),
-                "completed_tasks": tasks_count,
-                "completed_habits": habits_count,
+                "completed_tasks": task_counts.get(current_date, 0),
+                "completed_habits": habit_counts.get(current_date, 0),
             }
         )
         current_date += timedelta(days=1)

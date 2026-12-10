@@ -42,9 +42,13 @@ class TaskSerializer(serializers.ModelSerializer):
         )
 
     def get_subtasks_count(self, obj):
+        if hasattr(obj, "subtasks_total"):
+            return obj.subtasks_total
         return obj.subtasks.count()
 
     def get_completed_subtasks_count(self, obj):
+        if hasattr(obj, "completed_subtasks_total"):
+            return obj.completed_subtasks_total
         return obj.subtasks.filter(status="completed").count()
 
     def validate_description(self, value):

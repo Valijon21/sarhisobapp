@@ -1,77 +1,115 @@
 <template>
-  <div class="calendar-container">
-    <!-- Header: Navigation and View Toggles -->
-    <header class="calendar-header-main">
-      <div class="logo-area" @click="$router.push('/')">
-        <h1 class="logo">Sarhisob</h1>
-        <span class="badge">Taqvim</span>
-      </div>
-      <div class="navigation-group">
-        <router-link to="/" class="nav-link">Boshqaruv (Dashboard)</router-link>
-        <router-link to="/calendar" class="nav-link">Taqvim (Calendar)</router-link>
-        <router-link to="/habits" class="nav-link">Odatlar (Habits)</router-link>
-        <router-link to="/notes" class="nav-link">Eslatmalar (Notes)</router-link>
-        <router-link to="/ai-assistant" class="nav-link">AI Assistant</router-link>
-        <router-link to="/search" class="nav-link">Qidiruv (Search)</router-link>
-        <router-link to="/analytics" class="nav-link">Statistika (Analytics)</router-link>
-      </div>
-
-      <!-- Mobile hamburger toggle button -->
-      <button class="mobile-nav-toggle" @click="mobileMenuOpen = !mobileMenuOpen" aria-label="Menu">
-        <span class="hamburger-bar" :class="{ open: mobileMenuOpen }"></span>
-        <span class="hamburger-bar" :class="{ open: mobileMenuOpen }"></span>
-        <span class="hamburger-bar" :class="{ open: mobileMenuOpen }"></span>
-      </button>
-    </header>
-
-    <!-- Mobile Hamburger Menu Overlay -->
-    <div class="mobile-nav-overlay" :class="{ visible: mobileMenuOpen }" @click.self="mobileMenuOpen = false">
-      <nav class="mobile-navigation">
-        <router-link to="/" class="mobile-nav-link" @click="mobileMenuOpen = false">Boshqaruv (Dashboard)</router-link>
-        <router-link to="/calendar" class="mobile-nav-link" @click="mobileMenuOpen = false">Taqvim (Calendar)</router-link>
-        <router-link to="/habits" class="mobile-nav-link" @click="mobileMenuOpen = false">Odatlar (Habits)</router-link>
-        <router-link to="/notes" class="mobile-nav-link" @click="mobileMenuOpen = false">Eslatmalar (Notes)</router-link>
-        <router-link to="/ai-assistant" class="mobile-nav-link" @click="mobileMenuOpen = false">Yordamchi (AI Chat)</router-link>
-        <router-link to="/search" class="mobile-nav-link" @click="mobileMenuOpen = false">Qidiruv (Search)</router-link>
-        <router-link to="/analytics" class="mobile-nav-link" @click="mobileMenuOpen = false">Statistika (Analytics)</router-link>
-      </nav>
-    </div>
-
+  <div class="calendar-view">
     <!-- Calendar Subbar Navigation Controls -->
     <div class="calendar-subbar">
       <div class="nav-controls">
-        <button class="icon-btn" @click="navigate(-1)">&larr;</button>
-        <button class="nav-btn" @click="setToday">Bugun</button>
-        <button class="icon-btn" @click="navigate(1)">&rarr;</button>
+        <button
+          class="icon-btn"
+          @click="navigate(-1)"
+        >
+          &larr;
+        </button>
+        <button
+          class="nav-btn"
+          @click="setToday"
+        >
+          Bugun
+        </button>
+        <button
+          class="icon-btn"
+          @click="navigate(1)"
+        >
+          &rarr;
+        </button>
         <span class="current-date-title">{{ viewTitle }}</span>
       </div>
 
       <div class="view-toggles">
-        <button :class="['toggle-btn', { active: currentView === 'month' }]" @click="setView('month')">Oy</button>
-        <button :class="['toggle-btn', { active: currentView === 'week' }]" @click="setView('week')">Hafta</button>
-        <button :class="['toggle-btn', { active: currentView === 'day' }]" @click="setView('day')">Kun</button>
+        <button
+          :class="['toggle-btn', { active: currentView === 'month' }]"
+          @click="setView('month')"
+        >
+          Oy
+        </button>
+        <button
+          :class="['toggle-btn', { active: currentView === 'week' }]"
+          @click="setView('week')"
+        >
+          Hafta
+        </button>
+        <button
+          :class="['toggle-btn', { active: currentView === 'day' }]"
+          @click="setView('day')"
+        >
+          Kun
+        </button>
       </div>
     </div>
 
     <!-- Calendar View Areas -->
     <main class="calendar-body">
       <!-- Loading state -->
-      <div v-if="loading" class="loading-overlay">
-        <span class="spinner"></span> Yuklanmoqda...
+      <div
+        v-if="loading"
+        style="padding: 0 0 1rem 0;"
+      >
+        <div
+          class="weekdays-header"
+          style="opacity: 0.5; margin-bottom: 0.5rem;"
+        >
+          <div
+            v-for="d in weekdayNames"
+            :key="d"
+            class="weekday-name"
+          >
+            {{ d }}
+          </div>
+        </div>
+        <div
+          class="month-grid"
+          style="min-height: 480px; gap: 6px; display: grid; grid-template-columns: repeat(7, 1fr);"
+        >
+          <SkeletonCard
+            v-for="i in 35"
+            :key="i"
+            height="90px"
+            style="border-radius: 8px;"
+          />
+        </div>
       </div>
 
       <!-- Month Grid View -->
-      <div v-if="currentView === 'month'" class="month-view">
+      <div
+        v-if="currentView === 'month'"
+        class="month-view"
+      >
         <div class="weekdays-header">
-          <div v-for="day in weekdayNames" :key="day" class="weekday-name">{{ day }}</div>
+          <div
+            v-for="day in weekdayNames"
+            :key="day"
+            class="weekday-name"
+          >
+            {{ day }}
+          </div>
         </div>
         <div class="month-grid">
-          <div v-for="(day, index) in monthDays" :key="index" :class="['grid-cell', { 'other-month': !day.isCurrentMonth, 'today': day.isToday }]" @click="openQuickCreate(day.date)">
+          <div
+            v-for="(day, index) in monthDays"
+            :key="index"
+            :class="['grid-cell', { 'other-month': !day.isCurrentMonth, 'today': day.isToday }]"
+            @click="openQuickCreate(day.date)"
+          >
             <div class="cell-header">
               <span class="day-number">{{ day.date.getDate() }}</span>
             </div>
             <div class="cell-items-container">
-              <div v-for="item in day.items" :key="item.id" :class="['calendar-badge', item.type]" :style="{ borderLeftColor: item.color }" @click.stop="viewItemDetails(item)">
+              <div
+                v-for="item in day.items"
+                :key="item.id"
+                :class="['calendar-badge', item.type]"
+                :style="{ borderLeftColor: item.color }"
+                @click.stop="viewItemDetails(item)"
+              >
                 <span class="badge-time">{{ formatTime(item.start) }}</span>
                 <span class="badge-title">{{ item.title }}</span>
               </div>
@@ -81,25 +119,61 @@
       </div>
 
       <!-- Week View -->
-      <div v-if="currentView === 'week'" class="week-view">
+      <div
+        v-if="currentView === 'week'"
+        class="week-view"
+      >
         <div class="week-timeline-header">
-          <div class="time-column-header"></div>
-          <div v-for="day in weekDays" :key="day.date" :class="['weekday-column-header', { 'today': day.isToday }]" @click="openQuickCreate(day.date)">
+          <div class="time-column-header" />
+          <div
+            v-for="day in weekDays"
+            :key="day.date"
+            :class="['weekday-column-header', { 'today': day.isToday }]"
+            @click="openQuickCreate(day.date)"
+          >
             <span class="day-label">{{ weekdayNames[day.date.getDay()] }}</span>
             <span class="number-label">{{ day.date.getDate() }}</span>
           </div>
         </div>
         <div class="week-timeline-body">
           <div class="time-column">
-            <div v-for="hour in 24" :key="hour" class="hour-marker">{{ formatHour(hour - 1) }}</div>
+            <div
+              v-for="hour in 24"
+              :key="hour"
+              class="hour-marker"
+            >
+              {{ formatHour(hour - 1) }}
+            </div>
           </div>
-          <div v-for="day in weekDays" :key="day.date" class="week-day-column" @click="openQuickCreate(day.date)">
-            <div v-for="hour in 24" :key="hour" class="hour-cell"></div>
+          <div
+            v-for="day in weekDays"
+            :key="day.date"
+            class="week-day-column"
+            @click="openQuickCreate(day.date)"
+          >
+            <div
+              v-for="hour in 24"
+              :key="hour"
+              class="hour-cell"
+            />
             <!-- Render Week Items Absolute Positions -->
-            <div v-for="item in day.items" :key="item.id" class="absolute-calendar-card" :style="getItemWeeklyStyle(item)" @click.stop="viewItemDetails(item)">
-              <div class="card-inner" :style="{ borderLeftColor: item.color }">
-                <div class="item-time">{{ formatTimeRange(item) }}</div>
-                <div class="item-title">{{ item.title }}</div>
+            <div
+              v-for="item in day.items"
+              :key="item.id"
+              class="absolute-calendar-card"
+              :style="getItemWeeklyStyle(item)"
+              @click.stop="viewItemDetails(item)"
+            >
+              <div
+                class="card-inner"
+                :style="{ borderLeftColor: item.color }"
+              >
+                <div class="item-time">
+                  {{ formatTimeRange(item) }}
+                </div>
+                <div class="item-title">
+                  {{ item.title }}
+                </div>
               </div>
             </div>
           </div>
@@ -107,20 +181,57 @@
       </div>
 
       <!-- Day View -->
-      <div v-if="currentView === 'day'" class="day-view" @click="openQuickCreate(currentDate)">
+      <div
+        v-if="currentView === 'day'"
+        class="day-view"
+        @click="openQuickCreate(currentDate)"
+      >
         <div class="day-timeline-body">
           <div class="time-column">
-            <div v-for="hour in 24" :key="hour" class="hour-marker">{{ formatHour(hour - 1) }}</div>
+            <div
+              v-for="hour in 24"
+              :key="hour"
+              class="hour-marker"
+            >
+              {{ formatHour(hour - 1) }}
+            </div>
           </div>
           <div class="day-column">
-            <div v-for="hour in 24" :key="hour" class="hour-cell"></div>
+            <div
+              v-for="hour in 24"
+              :key="hour"
+              class="hour-cell"
+            />
             <!-- Render Day Items Absolute Positions -->
-            <div v-for="item in dayItems" :key="item.id" class="absolute-calendar-card day-mode" :style="getItemWeeklyStyle(item)" @click.stop="viewItemDetails(item)">
-              <div class="card-inner" :style="{ borderLeftColor: item.color }">
-                <div class="item-time">{{ formatTimeRange(item) }}</div>
-                <h4 class="item-title">{{ item.title }}</h4>
-                <p v-if="item.description" class="item-desc">{{ item.description }}</p>
-                <div v-if="item.location" class="item-loc">📍 {{ item.location }}</div>
+            <div
+              v-for="item in dayItems"
+              :key="item.id"
+              class="absolute-calendar-card day-mode"
+              :style="getItemWeeklyStyle(item)"
+              @click.stop="viewItemDetails(item)"
+            >
+              <div
+                class="card-inner"
+                :style="{ borderLeftColor: item.color }"
+              >
+                <div class="item-time">
+                  {{ formatTimeRange(item) }}
+                </div>
+                <h4 class="item-title">
+                  {{ item.title }}
+                </h4>
+                <p
+                  v-if="item.description"
+                  class="item-desc"
+                >
+                  {{ item.description }}
+                </p>
+                <div
+                  v-if="item.location"
+                  class="item-loc"
+                >
+                  📍 {{ item.location }}
+                </div>
               </div>
             </div>
           </div>
@@ -129,58 +240,137 @@
     </main>
 
     <!-- Create/Edit Modal Dialog -->
-    <div v-if="showModal" class="modal-backdrop" @click="closeModal">
-      <div class="modal-dialog" @click.stop>
+    <div
+      v-if="showModal"
+      class="modal-backdrop"
+      @click="closeModal"
+    >
+      <div
+        class="modal-dialog"
+        @click.stop
+      >
         <div class="modal-header">
-          <h3>{{ editingItem ? 'Tahrirlash' : 'Yangi hodisa yaratish' }}</h3>
-          <button class="close-btn" @click="closeModal">&times;</button>
+          <h3>{{ editingItem ? (editingItem.type === 'task' ? 'Vazifani ko\'rish' : 'Tahrirlash') : 'Yangi hodisa yaratish' }}</h3>
+          <button
+            class="close-btn"
+            @click="closeModal"
+          >
+            &times;
+          </button>
         </div>
-        <form @submit.prevent="saveEvent" class="modal-form">
+        <form
+          class="modal-form"
+          @submit.prevent="saveEvent"
+        >
           <div class="form-group">
             <label>Sarlavha</label>
-            <input type="text" v-model="form.title" required placeholder="Masalan: Uchrashuv yoki Eslatma" class="input-field" />
+            <input
+              v-model="form.title"
+              type="text"
+              required
+              :disabled="editingItem && editingItem.type === 'task'"
+              placeholder="Masalan: Uchrashuv yoki Eslatma"
+              class="input-field"
+            >
           </div>
           <div class="form-group">
             <label>Tavsif</label>
-            <textarea v-model="form.description" placeholder="Uchrashuv maqsadi va tarkibi..." class="input-field textarea"></textarea>
+            <textarea
+              v-model="form.description"
+              :disabled="editingItem && editingItem.type === 'task'"
+              placeholder="Uchrashuv maqsadi va tarkibi..."
+              class="input-field textarea"
+            />
           </div>
 
           <div class="form-row">
             <div class="form-group">
-              <label>Boshlanish vaqti</label>
-              <input type="datetime-local" v-model="form.start_time" required class="input-field" />
+              <label>{{ editingItem && editingItem.type === 'task' ? 'Muddati (Due Date)' : 'Boshlanish vaqti' }}</label>
+              <input
+                v-model="form.start_time"
+                type="datetime-local"
+                required
+                :disabled="editingItem && editingItem.type === 'task'"
+                class="input-field"
+              >
             </div>
-            <div class="form-group">
+            <div
+              v-if="!editingItem || editingItem.type !== 'task'"
+              class="form-group"
+            >
               <label>Tugash vaqti</label>
-              <input type="datetime-local" v-model="form.end_time" class="input-field" />
+              <input
+                v-model="form.end_time"
+                type="datetime-local"
+                class="input-field"
+              >
             </div>
           </div>
 
-          <div class="form-row">
+          <div
+            v-if="!editingItem || editingItem.type !== 'task'"
+            class="form-row"
+          >
             <div class="form-group">
               <label>Manzil (Ixtiyoriy)</label>
-              <input type="text" v-model="form.location" placeholder="Uyda, ofisda yoki Havola" class="input-field" />
+              <input
+                v-model="form.location"
+                type="text"
+                placeholder="Uyda, ofisda yoki Havola"
+                class="input-field"
+              >
             </div>
             <div class="form-group">
               <label>Rangli belgi</label>
               <div class="color-picker">
-                <span v-for="c in colorOptions" :key="c" :class="['color-dot', { selected: form.color === c }]" :style="{ backgroundColor: c }" @click="form.color = c"></span>
+                <span
+                  v-for="c in colorOptions"
+                  :key="c"
+                  :class="['color-dot', { selected: form.color === c }]"
+                  :style="{ backgroundColor: c }"
+                  @click="form.color = c"
+                />
               </div>
             </div>
           </div>
 
           <!-- Event Reminder Checkbox -->
-          <div class="form-group checkbox-group">
+          <div
+            v-if="!editingItem || editingItem.type !== 'task'"
+            class="form-group checkbox-group"
+          >
             <label class="checkbox-label">
-              <input type="checkbox" v-model="form.has_reminder" />
+              <input
+                v-model="form.has_reminder"
+                type="checkbox"
+              >
               <span>Avtomatlashtirilgan bildirishnoma eslatmasini qo'shish</span>
             </label>
           </div>
 
           <div class="modal-actions">
-            <button v-if="editingItem" type="button" @click="deleteEvent" class="btn btn-danger">O'chirish</button>
-            <button type="button" @click="closeModal" class="btn btn-secondary">Bekor qilish</button>
-            <button type="submit" class="btn btn-primary" :disabled="saving">
+            <button
+              v-if="editingItem"
+              type="button"
+              class="btn btn-danger"
+              :class="{ 'confirm-mode': confirmDelete }"
+              @click="deleteEvent"
+            >
+              {{ confirmDelete ? 'Rostdan ham o\'chirishmi?' : 'O\'chirish' }}
+            </button>
+            <button
+              type="button"
+              class="btn btn-secondary"
+              @click="closeModal"
+            >
+              Bekor qilish
+            </button>
+            <button
+              v-if="!editingItem || editingItem.type !== 'task'"
+              type="submit"
+              class="btn btn-primary"
+              :disabled="saving"
+            >
               {{ saving ? 'Saqlanmoqda...' : 'Saqlash' }}
             </button>
           </div>
@@ -191,13 +381,15 @@
 </template>
 
 <script>
-import axios from 'axios';
+import axios from 'axios'
+import SkeletonCard from '../components/SkeletonCard.vue'
+import { useToast } from '../composables/useToast'
 
 export default {
   name: 'CalendarView',
+  components: { SkeletonCard },
   data() {
     return {
-      mobileMenuOpen: false,
       currentView: 'month',
       currentDate: new Date(),
       weekdayNames: ['Yak', 'Dush', 'Sesh', 'Chor', 'Pay', 'Jum', 'Shan'],
@@ -208,6 +400,7 @@ export default {
       saving: false,
       showModal: false,
       editingItem: null,
+      confirmDelete: false,
       form: {
         title: '',
         description: '',
@@ -344,22 +537,19 @@ export default {
   },
   methods: {
     async fetchCalendarData() {
-      this.loading = true;
+      this.loading = true
       try {
-        const token = localStorage.getItem('access_token') || localStorage.getItem('access');
-        const headers = token ? { Authorization: `Bearer ${token}` } : {};
-
         // Fetch events
-        const eventsRes = await axios.get('/api/v1/calendar-events/', { headers });
-        this.events = eventsRes.data;
+        const eventsRes = await axios.get('/api/v1/calendar-events/')
+        this.events = eventsRes.data
 
         // Fetch tasks
-        const tasksRes = await axios.get('/api/v1/tasks/', { headers });
-        this.tasks = tasksRes.data;
+        const tasksRes = await axios.get('/api/v1/tasks/')
+        this.tasks = tasksRes.data
       } catch (err) {
-        console.error('Taqvim ma’lumotlarini yuklashda xatolik:', err);
+        console.error('Taqvim ma’lumotlarini yuklashda xatolik:', err)
       } finally {
-        this.loading = false;
+        this.loading = false
       }
     },
     navigate(delta) {
@@ -429,14 +619,26 @@ export default {
     openQuickCreate(date) {
       if (this.loading) return;
       this.editingItem = null;
+      this.confirmDelete = false;
 
-      const year = date.getFullYear();
-      const month = String(date.getMonth() + 1).padStart(2, '0');
-      const day = String(date.getDate()).padStart(2, '0');
-      const hour = String(new Date().getHours()).padStart(2, '0');
+      const now = new Date();
+      const startDateTime = new Date(date);
+      startDateTime.setHours(now.getHours(), 0, 0, 0);
 
-      const startStr = `${year}-${month}-${day}T${hour}:00`;
-      const endStr = `${year}-${month}-${day}T${String(parseInt(hour) + 1).padStart(2, '0')}:00`;
+      const endDateTime = new Date(startDateTime);
+      endDateTime.setHours(startDateTime.getHours() + 1);
+
+      const toFormat = (d) => {
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, '0');
+        const dy = String(d.getDate()).padStart(2, '0');
+        const h = String(d.getHours()).padStart(2, '0');
+        const min = String(d.getMinutes()).padStart(2, '0');
+        return `${y}-${m}-${dy}T${h}:${min}`;
+      };
+
+      const startStr = toFormat(startDateTime);
+      const endStr = toFormat(endDateTime);
 
       this.form = {
         title: '',
@@ -450,8 +652,8 @@ export default {
       this.showModal = true;
     },
     viewItemDetails(item) {
-      if (item.type === 'task') return; // Cannot edit tasks from calendar events yet
       this.editingItem = item;
+      this.confirmDelete = false;
 
       const toLocalISOString = (d) => {
         const offset = d.getTimezoneOffset();
@@ -459,77 +661,69 @@ export default {
         return local.toISOString().slice(0, 16);
       };
 
+      const cleanTitle = item.type === 'task' ? item.title.replace(/^📋\s*/, '') : item.title;
+
       this.form = {
-        title: item.title,
-        description: item.description,
+        title: cleanTitle,
+        description: item.description || '',
         start_time: toLocalISOString(item.start),
         end_time: item.end ? toLocalISOString(item.end) : '',
-        location: item.location,
+        location: item.location || '',
         color: item.color,
-        has_reminder: true
+        has_reminder: item.type !== 'task'
       };
       this.showModal = true;
     },
     closeModal() {
       this.showModal = false;
       this.editingItem = null;
+      this.confirmDelete = false;
     },
     async saveEvent() {
-      this.saving = true;
+      if (this.saving) return
+      this.saving = true
       try {
-        const token = localStorage.getItem('access_token') || localStorage.getItem('access');
-        const headers = token ? { Authorization: `Bearer ${token}` } : {};
-        const payload = { ...this.form };
+        const { has_reminder, ...payload } = this.form
+        if (payload.start_time) payload.start_time = new Date(payload.start_time).toISOString()
+        if (payload.end_time) payload.end_time = new Date(payload.end_time).toISOString()
 
         if (this.editingItem) {
           // Update
-          await axios.put(`/api/v1/calendar-events/${this.editingItem.id}/`, payload, { headers });
+          await axios.put(`/api/v1/calendar-events/${this.editingItem.id}/`, payload)
         } else {
-          // Store
-          const response = await axios.post('/api/v1/calendar-events/', payload, { headers });
-
-          // Optionally register a Reminder trigger (TASK-066)
-          if (this.form.has_reminder) {
-            const eventId = response.data.id;
-            let remindTime = new Date(payload.start_time).getTime() - 15 * 60 * 1000;
-            const now = Date.now();
-            if (remindTime < now + 5000) {
-              // If the scheduled reminder time falls in the past, trigger it immediately (10 seconds from now)
-              remindTime = now + 10 * 1000;
-            }
-            const remindPayload = {
-              calendar_event: eventId,
-              title: `Eslatma: ${payload.title}`,
-              description: payload.description,
-              remind_at: new Date(remindTime).toISOString(),
-              recurrence_type: 'one_time',
-              status: 'pending'
-            };
-            await axios.post('/api/v1/reminders/', remindPayload, { headers });
-          }
+          await axios.post('/api/v1/calendar-events/', { ...payload, create_reminder: has_reminder })
         }
-        await this.fetchCalendarData();
-        this.closeModal();
+        await this.fetchCalendarData()
+        this.closeModal()
       } catch (err) {
-        console.error('Hodisani saqlashda xatolik:', err);
-        alert(err.response?.data?.start_time || 'Kutilmagan xatolik, iltimos tekshiring.');
+        console.error('Hodisani saqlashda xatolik:', err)
+        useToast().error(err.response?.data?.start_time || 'Kutilmagan xatolik, iltimos tekshiring.')
       } finally {
-        this.saving = false;
+        this.saving = false
       }
     },
     async deleteEvent() {
-      if (!confirm("Ushbu hodisani o'chirmoqchimisiz?")) return;
-      this.saving = true;
+      if (!this.confirmDelete) {
+        this.confirmDelete = true
+        return;
+      }
+      this.saving = true
+      const toast = useToast();
       try {
-        const token = localStorage.getItem('access_token') || localStorage.getItem('access');
-        const headers = token ? { Authorization: `Bearer ${token}` } : {};
-        await axios.delete(`/api/v1/calendar-events/${this.editingItem.id}/`, { headers });
-        await this.fetchCalendarData();
-        this.closeModal();
+        if (this.editingItem && this.editingItem.type === 'task') {
+          await axios.delete(`/api/v1/tasks/${this.editingItem.id}/delete/`)
+          toast.success("Vazifa muvaffaqiyatli o'chirildi.")
+        } else {
+          await axios.delete(`/api/v1/calendar-events/${this.editingItem.id}/`)
+          toast.success("Hodisa muvaffaqiyatli o'chirildi.")
+        }
+        await this.fetchCalendarData()
+        this.closeModal()
       } catch (err) {
-        console.error('Hodisani o‘chirishda xatolik:', err);
+        console.error('Hodisani o‘chirishda xatolik:', err)
+        toast.error("O'chirishda xatolik yuz berdi.")
       } finally {
-        this.saving = false;
+        this.saving = false
       }
     }
   }
@@ -540,15 +734,10 @@ export default {
 .calendar-container {
   display: flex;
   flex-direction: column;
-  height: 90vh;
-  margin: 1.5rem auto;
-  max-width: 1300px;
-  background: rgba(30, 41, 59, 0.4);
-  border: 1px solid rgba(255, 255, 255, 0.05);
-  border-radius: 20px;
-  backdrop-filter: blur(12px);
-  color: #f8fafc;
-  overflow: hidden;
+  height: 100%;
+  width: 100%;
+  padding: 1.5rem 2.0rem;
+  box-sizing: border-box;
 }
 
 .calendar-header {
@@ -960,6 +1149,9 @@ export default {
   max-width: 580px;
   box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
   overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  max-height: 90vh;
 }
 
 .modal-header {
@@ -985,6 +1177,8 @@ export default {
 }
 
 .modal-form {
+  overflow-y: auto;
+  flex: 1;
   padding: 1.5rem;
 }
 
@@ -1307,6 +1501,10 @@ export default {
     padding: 0.5rem;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
+    width: 100%;
+    max-width: 100%;
+    overflow-y: visible;
+    box-sizing: border-box;
   }
   .month-view {
     min-width: 580px;

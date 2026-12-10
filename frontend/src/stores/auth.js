@@ -1,45 +1,31 @@
 import { defineStore } from 'pinia'
 import axios from 'axios'
+import router from '../router'
 
-// Initialize Authorization header on page refresh if token exists
-const token = localStorage.getItem('access_token') || localStorage.getItem('access')
-if (token) {
-    axios.defaults.headers.common['Authorization'] = `Bearer ${token}`
-}
+// Enable sending cookies in cross-origin / same-origin requests automatically
+axios.defaults.withCredentials = true
 
 export const useAuthStore = defineStore('auth', {
     state: () => ({
-        accessToken: localStorage.getItem('access_token') || localStorage.getItem('access') || null,
-        refreshToken: localStorage.getItem('refresh_token') || localStorage.getItem('refresh') || null,
+        isLoggedIn: localStorage.getItem('is_authenticated') === 'true',
         user: null,
         loading: false
     }),
     getters: {
-        isAuthenticated: (state) => !!state.accessToken
+        isAuthenticated: (state) => state.isLoggedIn
     },
     actions: {
-        setTokens(access, refresh) {
-            this.accessToken = access
-            this.refreshToken = refresh
-            localStorage.setItem('access_token', access)
-            localStorage.setItem('refresh_token', refresh)
-            axios.defaults.headers.common['Authorization'] = `Bearer ${access}`
+        markLoggedIn() {
+            this.isLoggedIn = true
+            localStorage.setItem('is_authenticated', 'true')
         },
         clearTokens() {
-            this.accessToken = null
-            this.refreshToken = null
+            this.isLoggedIn = false
             this.user = null
-            localStorage.removeItem('access_token')
-            localStorage.removeItem('refresh_token')
+            localStorage.removeItem('is_authenticated')
             delete axios.defaults.headers.common['Authorization']
-        },
-        async requestOTP(telegram_handle) {
-            this.loading = true
-            try {
-                const response = await axios.post('/api/auth/login/', { telegram_handle })
-                return response.data
-            } finally {
-                this.loading = false
+            if (router.currentRoute.value.name !== 'login' && router.currentRoute.value.name !== 'register') {
+                router.push({ name: 'login' })
             }
         },
         async register(first_name, last_name, telegram_handle) {
@@ -55,12 +41,12 @@ export const useAuthStore = defineStore('auth', {
                 this.loading = false
             }
         },
-        async verifyOTP(telegram_handle, otp_code) {
+        async verifyOTP(login_ticket, otp_code) {
             this.loading = true
             try {
-                const response = await axios.post('/api/auth/verify/', { telegram_handle, otp_code })
-                const { access, refresh, user } = response.data
-                this.setTokens(access, refresh)
+                const response = await axios.post('/api/auth/verify/', { login_ticket, otp_code })
+                const { user } = response.data
+                this.markLoggedIn()
                 this.user = user
                 return user
             } catch (error) {
@@ -79,111 +65,83 @@ export const useAuthStore = defineStore('auth', {
                 throw error
             }
         },
-        logout() {
-            this.clearTokens()
+        async logout() {
+            try {
+                await axios.post('/api/auth/logout/')
+            } catch (e) {
+                console.error('Logout request failed:', e)
+            } finally {
+                this.clearTokens()
+            }
         }
     }
 })
 
-// Helper function to decode JWT client-side and verify expiration
-function isTokenExpired(token) {
-    if (!token) return true
-    try {
-        const base64Url = token.split('.')[1]
-        const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/')
-        const jsonPayload = decodeURIComponent(
-            atob(base64)
-                .split('')
-                .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
-                .join('')
-        )
-        const payload = JSON.parse(jsonPayload)
-        if (payload.exp) {
-            // Buffer to refresh token 10 seconds before it actually expires
-            return payload.exp < Math.floor(Date.now() / 1000) + 10
-        }
-        return false
-    } catch (e) {
-        return true
-    }
+let refreshPromise = null
+let csrfTokenPromise = null
+
+// Helper to determine if we should skip intercepting token refresh on specific auth endpoints
+const isAuthEndpoint = (url) => {
+    return url && (
+        url.includes('/api/auth/login/') ||
+        url.includes('/api/auth/token/refresh/') ||
+        url.includes('/api/auth/verify/')
+    )
 }
 
-let refreshPromise = null
-
-// Setup Axios request interceptor for proactive token refresh and concurrency handling
-axios.interceptors.request.use(
-    async (config) => {
-        // Skip for auth endpoints to prevent loops
-        if (
-            config.url &&
-            (config.url.includes('/api/auth/login/') ||
-                config.url.includes('/api/auth/token/refresh/') ||
-                config.url.includes('/api/auth/verify/'))
-        ) {
-            return config
-        }
-
-        const authStore = useAuthStore()
-
-        // Extract token from configuration header if explicitly passed by view, or get it from store/localStorage
-        let token = null
-        if (config.headers && config.headers['Authorization'] && config.headers['Authorization'].startsWith('Bearer ')) {
-            token = config.headers['Authorization'].substring(7)
-        } else {
-            token = authStore.accessToken || localStorage.getItem('access_token')
-        }
-
-        if (token && isTokenExpired(token)) {
-            const refreshToken = authStore.refreshToken || localStorage.getItem('refresh_token')
-            if (refreshToken) {
-                try {
-                    if (!refreshPromise) {
-                        refreshPromise = axios.post('/api/auth/token/refresh/', {
-                            refresh: refreshToken
-                        }).then((response) => {
-                            const newAccess = response.data.access
-                            authStore.setTokens(newAccess, refreshToken)
-                            refreshPromise = null
-                            return newAccess
-                        }).catch((err) => {
-                            refreshPromise = null;
-                            authStore.clearTokens()
-                            throw err
-                        })
-                    }
-                    const newToken = await refreshPromise
-                    if (!config.headers) {
-                        config.headers = {}
-                    }
-                    config.headers['Authorization'] = `Bearer ${newToken}`
-                } catch (refreshErr) {
-                    return Promise.reject(refreshErr)
-                }
-            }
-        } else if (token) {
-            if (!config.headers) {
-                config.headers = {}
-            }
-            config.headers['Authorization'] = `Bearer ${token}`
-        }
+axios.interceptors.request.use(async (config) => {
+    if (!config.url?.startsWith('/api/') || ['get', 'head', 'options'].includes(config.method)) {
         return config
-    },
-    (error) => Promise.reject(error)
-)
+    }
+    if (!csrfTokenPromise) {
+        csrfTokenPromise = axios.get('/api/auth/csrf/').then(({ data }) => data.csrfToken).catch((error) => {
+            csrfTokenPromise = null
+            throw error
+        })
+    }
+    const csrfToken = await csrfTokenPromise
+    config.headers.set('X-CSRFToken', csrfToken)
+    return config
+})
 
-// Setup Axios response interceptor for fallback session clearing on 401
+// Setup Axios response interceptor for automatic refresh on 401 and fallback session clearing
 axios.interceptors.response.use(
     (response) => response,
     async (error) => {
         const originalRequest = error.config
 
-        // If error is 401, not a login/refresh request
+        // If error is 401, not on an auth endpoint, and hasn't been retried yet
         if (
             error.response &&
             error.response.status === 401 &&
             originalRequest.url &&
-            !originalRequest.url.includes('/api/auth/login/') &&
-            !originalRequest.url.includes('/api/auth/token/refresh/')
+            !isAuthEndpoint(originalRequest.url) &&
+            !originalRequest._retry
+        ) {
+            originalRequest._retry = true
+            const authStore = useAuthStore()
+
+            try {
+                if (!refreshPromise) {
+                    refreshPromise = axios.post('/api/auth/token/refresh/').then((response) => {
+                        refreshPromise = null
+                        return response.data
+                    }).catch((err) => {
+                        refreshPromise = null
+                        throw err
+                    })
+                }
+                await refreshPromise
+                return axios(originalRequest)
+            } catch (refreshErr) {
+                authStore.clearTokens()
+                return Promise.reject(refreshErr)
+            }
+        } else if (
+            error.response &&
+            error.response.status === 401 &&
+            originalRequest.url &&
+            isAuthEndpoint(originalRequest.url)
         ) {
             const authStore = useAuthStore()
             authStore.clearTokens()

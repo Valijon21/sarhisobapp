@@ -1,48 +1,13 @@
 <template>
-  <div class="analytics-page-wrap">
-    <!-- Header -->
-    <header class="analytics-header">
-      <div class="logo-area" @click="$router.push('/')">
-        <h1 class="logo">Sarhisob</h1>
-        <span class="badge">Unumdorlik</span>
-      </div>
-      <div class="navigation-group">
-        <router-link to="/" class="nav-link">Boshqaruv (Dashboard)</router-link>
-        <router-link to="/calendar" class="nav-link">Taqvim (Calendar)</router-link>
-        <router-link to="/habits" class="nav-link">Odatlar (Habits)</router-link>
-        <router-link to="/notes" class="nav-link">Eslatmalar (Notes)</router-link>
-        <router-link to="/ai-assistant" class="nav-link">AI Assistant</router-link>
-        <router-link to="/search" class="nav-link">Qidiruv (Search)</router-link>
-      </div>
-
-      <!-- Mobile hamburger toggle button -->
-      <button class="mobile-nav-toggle" @click="mobileMenuOpen = !mobileMenuOpen" aria-label="Menu">
-        <span class="hamburger-bar" :class="{ open: mobileMenuOpen }"></span>
-        <span class="hamburger-bar" :class="{ open: mobileMenuOpen }"></span>
-        <span class="hamburger-bar" :class="{ open: mobileMenuOpen }"></span>
-      </button>
-    </header>
-
-    <!-- Mobile Hamburger Menu Overlay -->
-    <div class="mobile-nav-overlay" :class="{ visible: mobileMenuOpen }" @click.self="mobileMenuOpen = false">
-      <nav class="mobile-navigation">
-        <router-link to="/" class="mobile-nav-link" @click="mobileMenuOpen = false">Boshqaruv (Dashboard)</router-link>
-        <router-link to="/calendar" class="mobile-nav-link" @click="mobileMenuOpen = false">Taqvim (Calendar)</router-link>
-        <router-link to="/habits" class="mobile-nav-link" @click="mobileMenuOpen = false">Odatlar (Habits)</router-link>
-        <router-link to="/notes" class="mobile-nav-link" @click="mobileMenuOpen = false">Eslatmalar (Notes)</router-link>
-        <router-link to="/ai-assistant" class="mobile-nav-link" @click="mobileMenuOpen = false">Yordamchi (AI Chat)</router-link>
-        <router-link to="/search" class="mobile-nav-link" @click="mobileMenuOpen = false">Qidiruv (Search)</router-link>
-        <router-link to="/analytics" class="mobile-nav-link" @click="mobileMenuOpen = false">Statistika (Analytics)</router-link>
-      </nav>
-    </div>
-
+  <div class="analytics-view">
     <!-- Main Container -->
     <main class="analytics-main-container">
       <div class="analytics-panel">
-
         <!-- Filters header area -->
         <div class="analytics-panel-header">
-          <h2 class="panel-title">Statistika & Hisobotlar</h2>
+          <h2 class="panel-title">
+            Statistika & Hisobotlar
+          </h2>
           <div class="range-selector">
             <button
               class="range-btn"
@@ -61,32 +26,64 @@
           </div>
         </div>
 
-        <div class="loader-wrap" v-if="loading">
-          <span class="spinner"></span>
-          <p>Statistikalar yuklanmoqda...</p>
+        <!-- Loading state skeleton -->
+        <div
+          v-if="loading"
+          style="padding: 1rem 0;"
+        >
+          <div class="kpi-grid">
+            <SkeletonCard height="130px" />
+            <SkeletonCard height="130px" />
+            <SkeletonCard height="130px" />
+            <SkeletonCard height="130px" />
+          </div>
+          <div class="bottom-stats-grid">
+            <SkeletonCard height="320px" />
+            <SkeletonCard height="320px" />
+          </div>
         </div>
 
-        <div class="analytics-content" v-else-if="stats">
-
+        <div
+          v-else-if="stats"
+          class="analytics-content"
+        >
           <!-- Top Grid (Progress Rings & Main KPI Cards) -->
           <div class="kpi-grid">
             <!-- Tasks completions glass card -->
             <div class="kpi-card stats-glass">
               <div class="kpi-detail">
                 <h3>Vazifalar</h3>
-                <div class="kpi-score">{{ stats.tasks.completed }} / {{ stats.tasks.total }}</div>
-                <p class="kpi-subtext">Bajarilgan vazifalar</p>
+                <div class="kpi-score">
+                  {{ stats.tasks.completed }} / {{ stats.tasks.total }}
+                </div>
+                <p class="kpi-subtext">
+                  Bajarilgan vazifalar
+                </p>
                 <div class="kpi-info-row">
                   <span>Jarayonda: {{ stats.tasks.in_progress }}</span>
                   <span>Muddati o'tgan: <strong class="text-danger">{{ stats.tasks.overdue }}</strong></span>
                 </div>
               </div>
               <div class="progress-ring-wrapper">
-                <svg class="ring-svg" width="100" height="100">
-                  <circle cx="50" cy="50" r="40" class="ring-bg"></circle>
-                  <circle cx="50" cy="50" r="40" class="ring-progress"
-                          :stroke-dasharray="251.2"
-                          :stroke-dashoffset="251.2 - (251.2 * stats.tasks.completion_rate / 100)"></circle>
+                <svg
+                  class="ring-svg"
+                  width="100"
+                  height="100"
+                >
+                  <circle
+                    cx="50"
+                    cy="50"
+                    r="40"
+                    class="ring-bg"
+                  />
+                  <circle
+                    cx="50"
+                    cy="50"
+                    r="40"
+                    class="ring-progress"
+                    :stroke-dasharray="251.2"
+                    :stroke-dashoffset="251.2 - (251.2 * stats.tasks.completion_rate / 100)"
+                  />
                 </svg>
                 <span class="ring-percentage">{{ stats.tasks.completion_rate }}%</span>
               </div>
@@ -96,55 +93,196 @@
             <div class="kpi-card stats-glass">
               <div class="kpi-detail">
                 <h3>Odatlar muvofiqligi</h3>
-                <div class="kpi-score">{{ stats.habits.completions_in_range }} marta</div>
-                <p class="kpi-subtext">Odatlar bajarilishi (compliance)</p>
+                <div class="kpi-score">
+                  {{ stats.habits.completions_in_range }} marta
+                </div>
+                <p class="kpi-subtext">
+                  Odatlar bajarilishi (compliance)
+                </p>
                 <div class="kpi-info-row">
                   <span>Jami odatlar: {{ stats.habits.active_count }} ta</span>
                 </div>
               </div>
               <div class="progress-ring-wrapper">
-                <svg class="ring-svg" width="100" height="100">
-                  <circle cx="50" cy="50" r="40" class="ring-bg ring-bg-green"></circle>
-                  <circle cx="50" cy="50" r="40" class="ring-progress ring-progress-green"
-                          :stroke-dasharray="251.2"
-                          :stroke-dashoffset="251.2 - (251.2 * stats.habits.compliance_rate / 100)"></circle>
+                <svg
+                  class="ring-svg"
+                  width="100"
+                  height="100"
+                >
+                  <circle
+                    cx="50"
+                    cy="50"
+                    r="40"
+                    class="ring-bg ring-bg-green"
+                  />
+                  <circle
+                    cx="50"
+                    cy="50"
+                    r="40"
+                    class="ring-progress ring-progress-green"
+                    :stroke-dasharray="251.2"
+                    :stroke-dashoffset="251.2 - (251.2 * stats.habits.compliance_rate / 100)"
+                  />
                 </svg>
                 <span class="ring-percentage">{{ stats.habits.compliance_rate }}%</span>
               </div>
             </div>
           </div>
 
+          <!-- Sun'iy Intellekt Tahlili va Tavsiyalar -->
+          <div class="ai-insights-section stats-glass">
+            <div class="ai-insights-header">
+              <div class="ai-header-title">
+                <span class="ai-spark-icon">✨</span>
+                <h3>AI Diagnostika & Tavsiyalar</h3>
+              </div>
+              <button 
+                class="btn-refresh-insights" 
+                @click="fetchAIInsights(true)" 
+                :disabled="loadingInsights"
+                title="Qayta tahlil qilish"
+              >
+                <span v-if="loadingInsights" class="btn-refresh-spinner"></span>
+                <span v-else>🔄</span>
+              </button>
+            </div>
+            
+            <div v-if="loadingInsights" class="ai-insights-loading">
+              <div class="skeleton-line shadow-pulse" style="width: 90%; height: 16px; margin-bottom: 8px;" />
+              <div class="skeleton-line shadow-pulse" style="width: 95%; height: 16px; margin-bottom: 8px;" />
+              <div class="skeleton-line shadow-pulse" style="width: 75%; height: 16px; margin-bottom: 8px;" />
+              <p class="loading-label">Gemini AI ma'lumotlarni tahlil qilmoqda...</p>
+            </div>
+            
+            <div v-else-if="aiInsights" class="ai-insights-body">
+              <div class="insights-markdown">
+                <component
+                  :is="line.tag"
+                  v-for="(line, index) in formattedAIInsights"
+                  :key="index"
+                  :class="line.style"
+                >
+                  <template
+                    v-for="(part, partIndex) in line.parts"
+                    :key="partIndex"
+                  >
+                    <strong v-if="partIndex % 2">{{ part }}</strong>
+                    <template v-else>
+                      {{ part }}
+                    </template>
+                  </template>
+                </component>
+              </div>
+            </div>
+            
+            <div v-else class="ai-insights-empty">
+              <p>AI diagnostika hisoboti yuklanmadi.</p>
+              <button class="btn-load-insights" @click="fetchAIInsights(false)">
+                Hisobotni yuklash
+              </button>
+            </div>
+          </div>
+
           <!-- Middle Line Chart (SVG based) -->
           <div class="chart-section stats-glass">
-            <h3 class="section-subtitle">Kunlik Bajarilish Tarixi</h3>
+            <h3 class="section-subtitle">
+              Kunlik Bajarilish Tarixi
+            </h3>
             <div class="chart-container">
               <!-- Grid and line path drawing -->
-              <svg class="trend-chart-svg" viewBox="0 0 800 250">
+              <svg
+                class="trend-chart-svg"
+                viewBox="0 0 800 250"
+              >
                 <!-- Gradients defs -->
                 <defs>
-                  <linearGradient id="tasksGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stop-color="#818cf8" stop-opacity="0.3"></stop>
-                    <stop offset="100%" stop-color="#818cf8" stop-opacity="0.0"></stop>
+                  <linearGradient
+                    id="tasksGrad"
+                    x1="0"
+                    y1="0"
+                    x2="0"
+                    y2="1"
+                  >
+                    <stop
+                      offset="0%"
+                      stop-color="#818cf8"
+                      stop-opacity="0.3"
+                    />
+                    <stop
+                      offset="100%"
+                      stop-color="#818cf8"
+                      stop-opacity="0.0"
+                    />
                   </linearGradient>
-                  <linearGradient id="habitsGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stop-color="#34d399" stop-opacity="0.3"></stop>
-                    <stop offset="100%" stop-color="#34d399" stop-opacity="0.0"></stop>
+                  <linearGradient
+                    id="habitsGrad"
+                    x1="0"
+                    y1="0"
+                    x2="0"
+                    y2="1"
+                  >
+                    <stop
+                      offset="0%"
+                      stop-color="#34d399"
+                      stop-opacity="0.3"
+                    />
+                    <stop
+                      offset="100%"
+                      stop-color="#34d399"
+                      stop-opacity="0.0"
+                    />
                   </linearGradient>
                 </defs>
 
                 <!-- Grid lines -->
-                <line x1="50" y1="30" x2="750" y2="30" class="grid-line"></line>
-                <line x1="50" y1="90" x2="750" y2="90" class="grid-line"></line>
-                <line x1="50" y1="150" x2="750" y2="150" class="grid-line"></line>
-                <line x1="50" y1="210" x2="750" y2="210" class="grid-line-bottom"></line>
+                <line
+                  x1="50"
+                  y1="30"
+                  x2="750"
+                  y2="30"
+                  class="grid-line"
+                />
+                <line
+                  x1="50"
+                  y1="90"
+                  x2="750"
+                  y2="90"
+                  class="grid-line"
+                />
+                <line
+                  x1="50"
+                  y1="150"
+                  x2="750"
+                  y2="150"
+                  class="grid-line"
+                />
+                <line
+                  x1="50"
+                  y1="210"
+                  x2="750"
+                  y2="210"
+                  class="grid-line-bottom"
+                />
 
                 <!-- Tasks Area & Path lines -->
-                <path :d="tasksAreaPath" class="chart-area tasks-area"></path>
-                <path :d="tasksLinePath" class="chart-stroke tasks-stroke"></path>
+                <path
+                  :d="tasksAreaPath"
+                  class="chart-area tasks-area"
+                />
+                <path
+                  :d="tasksLinePath"
+                  class="chart-stroke tasks-stroke"
+                />
 
                 <!-- Habits Area & Path lines -->
-                <path :d="habitsAreaPath" class="chart-area habits-area"></path>
-                <path :d="habitsLinePath" class="chart-stroke habits-stroke"></path>
+                <path
+                  :d="habitsAreaPath"
+                  class="chart-area habits-area"
+                />
+                <path
+                  :d="habitsLinePath"
+                  class="chart-stroke habits-stroke"
+                />
 
                 <!-- Interactive Data points / dots -->
                 <circle
@@ -154,7 +292,7 @@
                   :cy="pt.tasksY"
                   r="5"
                   class="chart-dot tasks-dot"
-                ></circle>
+                />
 
                 <circle
                   v-for="(pt, idx) in chartPoints"
@@ -163,7 +301,7 @@
                   :cy="pt.habitsY"
                   r="5"
                   class="chart-dot habits-dot"
-                ></circle>
+                />
 
                 <!-- X Axis Text Tags -->
                 <text
@@ -181,14 +319,13 @@
 
             <!-- Chart Legends -->
             <div class="chart-legend-row">
-              <span class="legend-item"><span class="legend-color tasks-color-box"></span> Bajarilgan Vazifalar</span>
-              <span class="legend-item"><span class="legend-color habits-color-box"></span> Odatlar Muvofiqligi</span>
+              <span class="legend-item"><span class="legend-color tasks-color-box" /> Bajarilgan Vazifalar</span>
+              <span class="legend-item"><span class="legend-color habits-color-box" /> Odatlar Muvofiqligi</span>
             </div>
           </div>
 
           <!-- Bottom Grid: Reminders and streaks details -->
           <div class="bottom-stats-grid">
-
             <!-- Reminders omissions list -->
             <div class="bottom-stats-card stats-glass">
               <h3>Eslatkichlar</h3>
@@ -212,14 +349,20 @@
               </div>
               <!-- Mini progress bar -->
               <div class="progress-bar-wrap">
-                <div class="progress-bar-fill" :style="{ width: stats.reminders.miss_rate + '%', background: '#ef4444' }"></div>
+                <div
+                  class="progress-bar-fill"
+                  :style="{ width: stats.reminders.miss_rate + '%', background: '#ef4444' }"
+                />
               </div>
             </div>
 
             <!-- Habit streaks list -->
             <div class="bottom-stats-card stats-glass">
               <h3>Odatlar Seriyalari (Streaks)</h3>
-              <div class="streaks-list-wrapper" v-if="stats.habits.streaks.length > 0">
+              <div
+                v-if="stats.habits.streaks.length > 0"
+                class="streaks-list-wrapper"
+              >
                 <div
                   v-for="h in stats.habits.streaks"
                   :key="h.id"
@@ -231,13 +374,14 @@
                   </div>
                 </div>
               </div>
-              <div class="empty-streaks" v-else>
+              <div
+                v-else
+                class="empty-streaks"
+              >
                 Aktiv odatlar mavjud emas.
               </div>
             </div>
-
           </div>
-
         </div>
       </div>
     </main>
@@ -245,33 +389,44 @@
 </template>
 
 <script>
-import axios from 'axios';
+import axios from 'axios'
+import SkeletonCard from '../components/SkeletonCard.vue'
 
 export default {
   name: 'AnalyticsView',
+  components: { SkeletonCard },
   data() {
     return {
-      mobileMenuOpen: false,
       range: 'week',
       stats: null,
-      loading: false
+      loading: false,
+      aiInsights: null,
+      loadingInsights: false
     };
   },
   computed: {
+    formattedAIInsights() {
+      return (this.aiInsights || '').split(/\r?\n/).map(line => line.trim()).filter(Boolean).map(line => {
+        const heading = line.match(/^#{1,3}\s+(.+)$/);
+        const bullet = line.match(/^[-*]\s+(.+)$/);
+        const text = heading?.[1] || bullet?.[1] || line;
+        return {
+          tag: heading ? 'h4' : 'p',
+          style: heading ? 'insight-h' : bullet ? 'insight-li' : 'insight-p',
+          parts: text.split(/\*\*([^*]+)\*\*/g)
+        };
+      });
+    },
     chartPoints() {
       if (!this.stats || !this.stats.daily_history.length) return [];
       const history = this.stats.daily_history;
       const count = history.length;
 
-      // We want to map points inside our SVG viewbox dimensions:
-      // Width: 50 to 750 (delta = 700)
-      // Height: 210 (bottom) to 30 (top) (delta = 180)
       const xStart = 50;
       const xEnd = 750;
       const yBottom = 210;
       const yTop = 30;
 
-      // Find max count to scale
       let maxVal = 1;
       history.forEach(d => {
         if (d.completed_tasks > maxVal) maxVal = d.completed_tasks;
@@ -281,7 +436,6 @@ export default {
       return history.map((day, idx) => {
         const x = xStart + (idx * (xEnd - xStart)) / (count - 1);
 
-        // Calculate Y mappings (inverted as 0 is top)
         const tasksY = yBottom - ((day.completed_tasks / maxVal) * (yBottom - yTop));
         const habitsY = yBottom - ((day.completed_habits / maxVal) * (yBottom - yTop));
 
@@ -304,7 +458,6 @@ export default {
       const pts = this.chartPoints;
       if (!pts.length) return '';
       const lineStr = pts.map(p => `${p.x} ${p.tasksY}`).join(' L ');
-      // close path at bottom right & left
       return `M ${pts[0].x} 210 L ` + lineStr + ` L ${pts[pts.length - 1].x} 210 Z`;
     },
     habitsLinePath() {
@@ -316,45 +469,55 @@ export default {
       const pts = this.chartPoints;
       if (!pts.length) return '';
       const lineStr = pts.map(p => `${p.x} ${p.habitsY}`).join(' L ');
-      // close path at bottom right & left
       return `M ${pts[0].x} 210 L ` + lineStr + ` L ${pts[pts.length - 1].x} 210 Z`;
     }
   },
+  created() {
+    this.fetchStats();
+    this.fetchAIInsights();
+  },
   methods: {
-    getHeaders() {
-      const token = localStorage.getItem('access_token') || localStorage.getItem('access');
-      return token ? { Authorization: `Bearer ${token}` } : {};
-    },
     async fetchStats() {
-      this.loading = true;
+      this.loading = true
       try {
-        const headers = this.getHeaders();
         const res = await axios.get('/api/v1/analytics/stats/', {
-          headers,
           params: { range: this.range }
-        });
-        this.stats = res.data;
+        })
+        this.stats = res.data
       } catch (err) {
-        console.error('Error fetching productivity analytics stats:', err);
+        console.error('Error fetching productivity analytics stats:', err)
       } finally {
-        this.loading = false;
+        this.loading = false
+      }
+    },
+    async fetchAIInsights(refresh = false) {
+      this.loadingInsights = true
+      try {
+        const params = { range: this.range }
+        if (refresh) {
+          params.force = '1'
+        }
+        const res = await axios.get('/api/v1/analytics/ai-insights/', { params })
+        this.aiInsights = res.data.insights
+      } catch (err) {
+        console.error('Error fetching AI analytics insights:', err)
+        this.aiInsights = null
+      } finally {
+        this.loadingInsights = false
       }
     },
     setRange(r) {
       if (this.range === r) return;
       this.range = r;
       this.fetchStats();
+      this.fetchAIInsights();
     },
     filterXLabels(points) {
       if (this.range === 'month') {
-        // Only return every 3rd or 4th label to avoid overlapping labels on monthly charts
         return points.filter((p, idx) => idx % 4 === 0);
       }
       return points;
     }
-  },
-  created() {
-    this.fetchStats();
   }
 };
 </script>
@@ -439,7 +602,7 @@ export default {
 
 .analytics-panel {
   width: 100%;
-  max-width: 1000px;
+  max-width: 1200px;
   min-height: calc(100vh - 200px);
   padding: 1.5rem 0rem;
   display: flex;
@@ -915,5 +1078,187 @@ export default {
   .reminder-kpis {
     grid-template-columns: 1fr !important;
   }
+}
+
+/* AI Productivity Insights Styling */
+.ai-insights-section {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  padding: 1.75rem;
+  background: rgba(99, 102, 241, 0.02);
+  border: 1px solid rgba(99, 102, 241, 0.08);
+  box-shadow: inset 0 0 15px rgba(99, 102, 241, 0.01);
+  position: relative;
+  overflow: hidden;
+}
+
+/* Glass accent flare background */
+.ai-insights-section::before {
+  content: '';
+  position: absolute;
+  top: -80px;
+  right: -80px;
+  width: 160px;
+  height: 160px;
+  background: radial-gradient(circle, rgba(99, 102, 241, 0.15) 0%, transparent 70%);
+  filter: blur(20px);
+  pointer-events: none;
+}
+
+.ai-insights-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  padding-bottom: 0.75rem;
+}
+
+.ai-header-title {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.ai-header-title h3 {
+  font-size: 1.2rem;
+  font-weight: 700;
+  margin: 0;
+  background: linear-gradient(135deg, #a5b4fc, #818cf8);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.ai-spark-icon {
+  font-size: 1.25rem;
+  animation: float 2.5s ease-in-out infinite;
+}
+
+@keyframes float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+
+.btn-refresh-insights {
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  color: #a5b4fc;
+  cursor: pointer;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s ease;
+  padding: 0;
+  font-size: 0.95rem;
+}
+
+.btn-refresh-insights:hover:not(:disabled) {
+  background: rgba(99, 102, 241, 0.1);
+  border-color: rgba(99, 102, 241, 0.3);
+  transform: rotate(180deg);
+}
+
+.btn-refresh-spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid rgba(165, 180, 252, 0.2);
+  border-top-color: #a5b4fc;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+.ai-insights-loading {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 1rem 0;
+}
+
+.skeleton-line {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 4px;
+}
+
+.shadow-pulse {
+  animation: pulse 1.5s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 0.5; }
+  50% { opacity: 0.8; }
+}
+
+.loading-label {
+  font-size: 0.85rem;
+  color: #94a3b8;
+  margin: 0.5rem 0 0 0;
+  font-style: italic;
+}
+
+.ai-insights-body {
+  margin-top: 0.5rem;
+}
+
+.insights-markdown {
+  max-width: 65ch;
+  line-height: 1.62;
+  color: #cbd5e1;
+  font-size: clamp(0.95rem, 1.5vw, 1.05rem);
+}
+
+/* Parsed styling elements */
+.insights-markdown :deep(.insight-p) {
+  margin-bottom: 1.25rem;
+}
+
+.insights-markdown :deep(.insight-h) {
+  font-size: clamp(1.05rem, 1.8vw, 1.2rem);
+  font-weight: 700;
+  color: #f8fafc;
+  margin: 1.5rem 0 0.75rem 0;
+  display: flex;
+  align-items: center;
+}
+
+.insights-markdown :deep(.insight-li) {
+  list-style: none;
+  position: relative;
+  padding-left: 1.25rem;
+  margin-bottom: 0.5rem;
+}
+
+.insights-markdown :deep(.insight-li::before) {
+  content: "•";
+  color: #818cf8;
+  font-weight: bold;
+  position: absolute;
+  left: 0.25rem;
+}
+
+.ai-insights-empty {
+  text-align: center;
+  padding: 1.5rem 0;
+  color: #64748b;
+  font-size: 0.95rem;
+}
+
+.btn-load-insights {
+  background: rgba(99, 102, 241, 0.1);
+  border: 1px solid rgba(99, 102, 241, 0.3);
+  color: #a5b4fc;
+  padding: 0.5rem 1.25rem;
+  border-radius: 8px;
+  font-weight: 600;
+  cursor: pointer;
+  margin-top: 0.75rem;
+  transition: all 0.2s ease;
+}
+
+.btn-load-insights:hover {
+  background: rgba(99, 102, 241, 0.2);
 }
 </style>
