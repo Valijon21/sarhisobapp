@@ -1,9 +1,10 @@
 import calendar
 from datetime import date, datetime, timedelta
-from zoneinfo import ZoneInfo
 
 from django.db import transaction
 from django.utils import timezone
+
+from common.local_time import user_timezone
 
 from reminders.models import RecurrenceRule, RecurrenceType, Reminder, ReminderStatus
 
@@ -16,11 +17,7 @@ def calculate_next_occurrence(recurrence_rule: RecurrenceRule, current_time: dat
     if recurrence_rule.recurrence_type == RecurrenceType.ONE_TIME:
         return None
 
-    # Get local timezone
-    tz_name = "UTC"
-    if recurrence_rule.user and hasattr(recurrence_rule.user, "profile"):
-        tz_name = recurrence_rule.user.profile.timezone or "UTC"
-    tz = ZoneInfo(tz_name)
+    tz = user_timezone(recurrence_rule.user)
 
     # Localize input times
     local_current = current_time.astimezone(tz)

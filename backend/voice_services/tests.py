@@ -1,7 +1,9 @@
 import io
-from unittest.mock import patch
+import os
+from unittest.mock import Mock, patch
 
 from django.contrib.auth import get_user_model
+from django.test import TestCase
 from rest_framework import status
 from rest_framework.test import APITestCase
 
@@ -49,3 +51,26 @@ class VoiceServicesAPITests(APITestCase):
 
         res = self.client.post("/api/v1/voice/transcribe/", {"file": io.BytesIO(b"123")}, format="multipart")
         self.assertEqual(res.status_code, status.HTTP_401_UNAUTHORIZED)
+
+
+class LocalWhisperTempFileTests(TestCase):
+    def test_each_request_uses_its_own_temp_file(self):
+        from voice_services import providers
+
+        paths = []
+
+        def fake_transcribe(path, **kwargs):
+            paths.append(path)
+            with open(path, "rb") as f:
+                return {"text": f.read().decode()}
+
+        model = Mock()
+        model.transcribe.side_effect = fake_transcribe
+        with patch.object(providers, "whisper", Mock()), \
+                patch.object(providers.LocalWhisperSTTProvider, "get_model", return_value=model):
+            stt = providers.LocalWhisperSTTProvider()
+            self.assertEqual(stt.transcribe(b"first user", filename="a.webm"), "first user")
+            self.assertEqual(stt.transcribe(b"second user", filename="b.webm"), "second user")
+
+        self.assertNotEqual(paths[0], paths[1])
+        self.assertFalse(any(os.path.exists(p) for p in paths))

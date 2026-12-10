@@ -139,7 +139,9 @@ class ProductivityAnalyticsAPITests(APITestCase):
         res1 = self.client.get("/api/v1/analytics/stats/", {"range": "week"}, format="json")
         self.assertEqual(res1.status_code, status.HTTP_200_OK)
 
-        cache_key = f"user_analytics_{self.user1.id}_week_UTC_{self.now.date()}"
+        from common.local_time import user_localdate, user_timezone
+
+        cache_key = f"user_analytics_{self.user1.id}_week_{user_timezone(self.user1)}_{user_localdate(self.user1)}"
         cached_data = cache.get(cache_key)
         self.assertIsNotNone(cached_data)
         self.assertEqual(cached_data["tasks"]["total"], 3)

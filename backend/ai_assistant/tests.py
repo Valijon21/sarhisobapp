@@ -1,11 +1,15 @@
 import datetime
+from unittest import mock
+from zoneinfo import ZoneInfo
 
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APITestCase
 
+from accounts.models import UserProfile
 from ai_assistant.models import AIActionProposal, AIConversation, AIMessage
+from ai_assistant.views import _parse_robust_datetime
 from reminders.models import Reminder
 from tasks.models import Task
 
@@ -166,3 +170,46 @@ class AIAssistantAPITests(APITestCase):
         # List should have 1 conversation again
         res = self.client.get("/api/v1/ai/conversations/")
         self.assertEqual(len(res.data), 1)
+
+
+class AIChatContextTests(APITestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="ctx", email="ctx@example.com", password="password123")  # nosec
+        UserProfile.objects.create(user=self.user, timezone="Asia/Tashkent")
+        self.conversation = AIConversation.objects.create(user=self.user)
+        start = timezone.now() - datetime.timedelta(hours=1)
+        for i in range(12):
+            msg = AIMessage.objects.create(conversation=self.conversation, sender=AIMessage.SenderType.USER, text=f"msg {i}")
+            AIMessage.objects.filter(pk=msg.pk).update(created_at=start + datetime.timedelta(minutes=i))
+        self.client.force_authenticate(user=self.user)
+
+    def chat(self, now):
+        provider = mock.Mock()
+        provider.generate.return_value = '{"intent": "UNKNOWN", "entities": {}, "requires_confirmation": false, "reply": "ok"}'
+        with mock.patch("ai_assistant.views.get_ai_provider", return_value=provider), \
+                mock.patch("django.utils.timezone.now", return_value=now):
+            res = self.client.post(
+                "/api/v1/ai/chat/", {"message": "yangi xabar", "conversation_id": str(self.conversation.id)}, format="json"
+            )
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        prompt = provider.generate.call_args.args[0]
+        system_prompt = provider.generate.call_args.kwargs["system_instruction"]
+        return prompt, system_prompt
+
+    def test_prompt_uses_user_local_date_after_utc_midnight_gap(self):
+        # 21:30 UTC on Dec 10 is already 02:30 on Dec 11 in Tashkent.
+        now = datetime.datetime(2026, 12, 10, 21, 30, tzinfo=datetime.timezone.utc)
+        _, system_prompt = self.chat(now)
+        self.assertIn("Today (Date): 2026-12-11", system_prompt)
+        self.assertIn("Current Local DateTime: 2026-12-11 02:30:00", system_prompt)
+        self.assertIn("Asia/Tashkent (UTC+05:00)", system_prompt)
+
+    def test_prompt_history_has_latest_messages_once(self):
+        prompt, _ = self.chat(timezone.now())
+        self.assertIn("msg 11", prompt)
+        self.assertNotIn("msg 1\n", prompt)
+        self.assertEqual(prompt.count("yangi xabar"), 1)
+
+    def test_naive_time_is_read_in_user_timezone(self):
+        parsed = _parse_robust_datetime("2026-12-11T09:00:00", ZoneInfo("Asia/Tashkent"))
+        self.assertEqual(parsed, datetime.datetime(2026, 12, 11, 4, 0, tzinfo=datetime.timezone.utc))

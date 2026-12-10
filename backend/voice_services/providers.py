@@ -1,5 +1,6 @@
 import io
 import logging
+import os
 import math
 import struct
 import wave
@@ -131,9 +132,8 @@ class OpenAIWhisperSTTProvider(STTProviderBase):
 
         url = "https://api.openai.com/v1/audio/transcriptions"
         headers = {"Authorization": f"Bearer {api_key}"}
-        files = {
-            "file": ("audio.wav", io.BytesIO(audio_bytes), "audio/wav")
-        }
+        # OpenAI detects the format from the file name; browsers usually send webm, not wav.
+        files = {"file": (os.path.basename(filename) or "audio.wav", io.BytesIO(audio_bytes))}
         data = {
             "model": "whisper-1",
             "language": "uz"
@@ -187,15 +187,13 @@ class LocalWhisperSTTProvider(STTProviderBase):
             raise RuntimeError("whisper package is missing.")
 
         import tempfile
-        import os
 
-        temp_dir = tempfile.gettempdir()
         ext = os.path.splitext(filename)[1] or ".wav"
-        temp_path = os.path.join(temp_dir, f"whisper_temp_audio{ext}")
+        # A unique file per request: a shared name let parallel uploads read each other's audio.
+        with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as f:
+            f.write(audio_bytes)
+            temp_path = f.name
         try:
-            with open(temp_path, "wb") as f:
-                f.write(audio_bytes)
-
             model = self.get_model()
             result = model.transcribe(
                 temp_path,

@@ -4,7 +4,7 @@ import logging
 import re
 
 from django.db import transaction
-from django.db.models import OuterRef, Subquery
+from django.db.models import F, OuterRef, Subquery
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime, parse_date
@@ -16,6 +16,7 @@ from rest_framework.views import APIView
 from ai_assistant.models import AIActionProposal, AIConversation, AIMessage
 from ai_assistant.providers import get_ai_provider
 from calendar_events.serializers import CalendarEventSerializer
+from common.local_time import user_timezone
 from common.pagination import OptionalPageNumberPagination
 from habits.models import Habit
 from reminders.models import Reminder
@@ -42,30 +43,28 @@ SYSTEM_PROMPT = (
     "4. 'reply': string response explaining the action, or listing results, in Uzbek. Make sure to generate a warm, conversational natural paragraph response for list intents summarizing all info, which is directly suitable to read out loud to the user.\n"
     "\n"
     "CRITICAL TIME RULES:\n"
-    "- The user's timezone is Asia/Tashkent (UTC+5). ALL datetime values MUST include this offset.\n"
-    "- 'remind_at' and 'due_at' MUST be full ISO 8601 format: YYYY-MM-DDTHH:MM:SS+05:00\n"
+    "- The user's timezone is {tz_name} (UTC{utc_offset}). ALL datetime values MUST include this offset.\n"
+    "- 'remind_at' and 'due_at' MUST be full ISO 8601 format: YYYY-MM-DDTHH:MM:SS{utc_offset}\n"
     "- When user says a time like '4:00' or '4 da', interpret it as 04:00 (24-hour). '16:00' means 16:00.\n"
     "- Time-of-day keywords: 'ertalab/ertalabki' = 04:00-11:59, 'tushdan keyin/kunduzi' = 12:00-17:59, 'kechqurun/kechki' = 18:00-23:59, 'tunda/tungi' = 00:00-03:59.\n"
     "- If user says 'ertalab 4:00' or 'ertalabki 4:00 ga', remind_at MUST be set to 04:00, NOT 09:00 or any other time.\n"
     "- NEVER override the user's explicitly stated time with a default. Use the EXACT time the user specified.\n"
-    "- If only a date is given without time, default to 09:00+05:00 for that date.\n"
+    "- If only a date is given without time, default to 09:00{utc_offset} for that date.\n"
 )
 
 
-def _parse_robust_datetime(dt_str):
-    """Parse a datetime string robustly, handling ISO 8601, date-only, and HH:MM formats."""
+def _parse_robust_datetime(dt_str, tz):
+    """Parse a datetime string robustly (ISO 8601, date-only, HH:MM), reading naive values in the user's timezone."""
     if not isinstance(dt_str, str) or not dt_str:
         return None
 
     dt_str = dt_str.strip()
-    import zoneinfo
-    tashkent_tz = zoneinfo.ZoneInfo("Asia/Tashkent")
 
     # 1. Try standard ISO 8601 parse (handles '2026-08-24T04:00:00+05:00')
     result = parse_datetime(dt_str)
     if result:
         if timezone.is_naive(result):
-            result = timezone.make_aware(result, timezone=tashkent_tz)
+            result = timezone.make_aware(result, timezone=tz)
         return result
 
     # 2. Try date-only parse (handles '2026-08-24')
@@ -73,7 +72,7 @@ def _parse_robust_datetime(dt_str):
     if parsed_date:
         return timezone.make_aware(
             datetime.datetime.combine(parsed_date, datetime.time(9, 0)),
-            timezone=tashkent_tz
+            timezone=tz
         )
 
     # 3. Try HH:MM or H:MM format (handles '04:00', '4:00', '16:30')
@@ -82,10 +81,10 @@ def _parse_robust_datetime(dt_str):
         hour = int(time_match.group(1))
         minute = int(time_match.group(2))
         if 0 <= hour <= 23 and 0 <= minute <= 59:
-            today = timezone.localtime(timezone.now()).date()
+            today = timezone.localdate(timezone=tz)
             return timezone.make_aware(
                 datetime.datetime.combine(today, datetime.time(hour, minute)),
-                timezone=tashkent_tz
+                timezone=tz
             )
 
     return None
@@ -110,22 +109,30 @@ class AIChatView(APIView):
         else:
             conversation = AIConversation.objects.create(user=request.user)
 
-        # Log user message
+        # The 10 latest earlier messages, oldest first; the new message is added to the prompt separately.
+        history_msgs = reversed(conversation.messages.order_by("-created_at", "-pk")[:10])
         AIMessage.objects.create(conversation=conversation, sender=AIMessage.SenderType.USER, text=message_text)
-
-        # Assemble context history (last 10 messages)
-        history_msgs = conversation.messages.all().order_by("created_at")[:10]
         history_context = ""
         for msg in history_msgs:
             history_context += f"{msg.sender.upper()}: {msg.text}\n"
 
         prompt = f"History:\n{history_context}\nUser: {message_text}\nJSON Output:"
 
-        # Gather real-time database context for today
-        today_start = timezone.localtime(timezone.now()).replace(hour=0, minute=0, second=0, microsecond=0)
+        # Gather real-time database context for today in the user's timezone
+        tz = user_timezone(request.user)
+        now_local = timezone.localtime(timezone.now(), tz)
+        today_start = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
         today_end = today_start + datetime.timedelta(days=1)
-        
-        tasks_db = Task.objects.filter(user=request.user).exclude(status=TaskStatus.COMPLETED)
+
+        def local(dt, fmt):
+            return timezone.localtime(dt, tz).strftime(fmt)
+
+        # Capped so a user with thousands of tasks does not blow up the prompt.
+        tasks_db = (
+            Task.objects.filter(user=request.user)
+            .exclude(status=TaskStatus.COMPLETED)
+            .order_by(F("due_at").asc(nulls_last=True), "-created_at")[:50]
+        )
         reminders_db = Reminder.objects.filter(user=request.user, remind_at__range=(today_start, today_end))
         habits_db = Habit.objects.filter(user=request.user)
         
@@ -138,15 +145,17 @@ class AIChatView(APIView):
 
         db_context_str = (
             f"\n\n[USER DATABASE CONTEXT FOR TODAY]\n"
-            f"Current Local DateTime: {timezone.localtime(timezone.now()).strftime('%Y-%m-%d %H:%M:%S')}\n"
+            f"Current Local DateTime: {now_local.strftime('%Y-%m-%d %H:%M:%S')}\n"
             f"Today (Date): {today_start.strftime('%Y-%m-%d')}\n"
-            f"Active Tasks:\n" + "\n".join([f"- ID: {t.id}, Title: {t.title}, Priority: {t.priority}, Due: {timezone.localtime(t.due_at).strftime('%Y-%m-%d %H:%M:%S') if t.due_at else 'None'}" for t in tasks_db]) + "\n"
-            f"Reminders for Today:\n" + "\n".join([f"- ID: {r.id}, Title: {r.title}, Time: {timezone.localtime(r.remind_at).strftime('%H:%M')}" for r in reminders_db]) + "\n"
-            f"Calendar Events for Today:\n" + "\n".join([f"- ID: {e.id}, Title: {e.title}, Start: {timezone.localtime(e.start_time).strftime('%H:%M')}, End: {timezone.localtime(e.end_time).strftime('%H:%M')}" for e in events_db]) + "\n"
+            f"Active Tasks:\n" + "\n".join([f"- ID: {t.id}, Title: {t.title}, Priority: {t.priority}, Due: {local(t.due_at, '%Y-%m-%d %H:%M:%S') if t.due_at else 'None'}" for t in tasks_db]) + "\n"
+            f"Reminders for Today:\n" + "\n".join([f"- ID: {r.id}, Title: {r.title}, Time: {local(r.remind_at, '%H:%M')}" for r in reminders_db]) + "\n"
+            f"Calendar Events for Today:\n" + "\n".join([f"- ID: {e.id}, Title: {e.title}, Start: {local(e.start_time, '%H:%M')}, End: {local(e.end_time, '%H:%M')}" for e in events_db]) + "\n"
             f"Active Habits:\n" + "\n".join([f"- Title: {h.title}" for h in habits_db]) + "\n"
         )
 
-        dynamic_system_prompt = SYSTEM_PROMPT + db_context_str
+        offset = now_local.strftime("%z")
+        system_prompt = SYSTEM_PROMPT.format(tz_name=str(tz), utc_offset=f"{offset[:3]}:{offset[3:]}")
+        dynamic_system_prompt = system_prompt + db_context_str
 
         # Generate response
         provider = get_ai_provider()
@@ -192,8 +201,9 @@ class AIChatView(APIView):
             elif intent == "DAILY_PLAN":
                 # Only append formatting details if not already generated by the AI
                 if "bugungi reja" not in reply.lower():
-                    today = timezone.localtime(timezone.now()).date()
-                    tasks_today = Task.objects.filter(user=request.user, due_at__date=today).exclude(
+                    tasks_today = Task.objects.filter(
+                        user=request.user, due_at__gte=today_start, due_at__lt=today_end
+                    ).exclude(
                         status=TaskStatus.COMPLETED
                     )
                     habits_today = Habit.objects.filter(user=request.user)
@@ -210,12 +220,11 @@ class AIChatView(APIView):
                         reply += f"\nOdatlar:\n{habit_lines}"
 
             elif intent == "LIST_REMINDERS":
-                today_start = timezone.localtime(timezone.now()).replace(hour=0, minute=0, second=0, microsecond=0)
-                today_end = today_start + datetime.timedelta(days=7)
-                reminders = Reminder.objects.filter(user=request.user, remind_at__range=(today_start, today_end))
+                week_end = today_start + datetime.timedelta(days=7)
+                reminders = Reminder.objects.filter(user=request.user, remind_at__range=(today_start, week_end))
                 
                 if "- " not in reply:
-                    reminder_lines = "\n".join([f"- {r.title} ({timezone.localtime(r.remind_at).strftime('%Y-%m-%d %H:%M')})" for r in reminders])
+                    reminder_lines = "\n".join([f"- {r.title} ({local(r.remind_at, '%Y-%m-%d %H:%M')})" for r in reminders])
                     if reminder_lines:
                         reply += f"\n\n**Eslatmalaringiz:**\n{reminder_lines}"
                     else:
@@ -286,7 +295,7 @@ class AIConfirmView(APIView):
             elif intent == "CREATE_REMINDER":
                 title_val = entities.get("title") or "Yangi eslatma"
                 remind_at_str = entities.get("remind_at")
-                remind_at = _parse_robust_datetime(remind_at_str)
+                remind_at = _parse_robust_datetime(remind_at_str, user_timezone(request.user))
 
                 if not remind_at:
                     remind_at = timezone.now() + datetime.timedelta(hours=2)
@@ -311,7 +320,7 @@ class AIConfirmView(APIView):
                 task_id = entities.get("task_id")
                 due_at_str = entities.get("due_at")
                 if task_id and due_at_str:
-                    due_at = _parse_robust_datetime(due_at_str)
+                    due_at = _parse_robust_datetime(due_at_str, user_timezone(request.user))
 
                     if not due_at:
                         due_at = timezone.now() + datetime.timedelta(days=1)
@@ -367,7 +376,7 @@ class AINaturalLanguageParseView(APIView):
             item_type = item.get("type", "REMINDER").upper()
             title = item.get("title", prompt_text)
             dt_str = item.get("remind_at") or item.get("due_at")
-            dt_val = _parse_robust_datetime(dt_str) if dt_str else timezone.now() + datetime.timedelta(hours=2)
+            dt_val = _parse_robust_datetime(dt_str, user_timezone(request.user)) if dt_str else timezone.now() + datetime.timedelta(hours=2)
             if not dt_val:
                 raise ValidationError("AI qaytargan sana noto'g'ri.")
 

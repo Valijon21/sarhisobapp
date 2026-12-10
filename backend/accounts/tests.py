@@ -345,7 +345,7 @@ class PasswordlessAuthenticationTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data["telegram_handle"], "valisher_tg")
         self.assertEqual(response.data["first_name"], "Valisher")
-        self.assertEqual(response.data["timezone"], "UTC")
+        self.assertEqual(response.data["timezone"], "Asia/Tashkent")
 
     def test_patch_profile_success(self):
         self.client.post(self.register_url, self.register_data, format="json")
