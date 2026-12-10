@@ -9,7 +9,7 @@ from django.middleware.csrf import get_token
 from django.utils import timezone
 from rest_framework import permissions, status
 from rest_framework.response import Response
-from rest_framework.throttling import BaseThrottle
+from rest_framework.throttling import BaseThrottle, ScopedRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
 from rest_framework_simplejwt.serializers import TokenRefreshSerializer
@@ -36,6 +36,7 @@ logger = structlog.get_logger(__name__)
 class CsrfTokenView(APIView):
     authentication_classes = ()
     permission_classes = (permissions.AllowAny,)
+    throttle_classes = ()  # asked for on every page load; it must not use up the per-IP login limit
 
     def get(self, request):
         response = Response({"csrfToken": get_token(request)})
@@ -378,10 +379,25 @@ class LogoutView(APIView):
         return response
 
 
+class RefreshSessionThrottle(ScopedRateThrottle):
+    """Count refreshes per session: a per-IP count logged out everyone behind a shared IP (mobile carriers, offices)."""
+
+    def get_cache_key(self, request, _view):
+        raw = request.data.get("refresh") or request.COOKIES.get("refresh_token")
+        try:
+            session_id = RefreshToken(raw).get("session_id") if isinstance(raw, str) and raw else None
+        except TokenError:
+            session_id = None
+        # No valid token: the view answers 401 without writing anything, so there is nothing to limit.
+        return self.cache_format % {"scope": self.scope, "ident": session_id} if session_id else None
+
+
 class CookieTokenRefreshView(APIView):
     permission_classes = (permissions.AllowAny,)
 
     authentication_classes = ()
+    throttle_classes = (RefreshSessionThrottle,)
+    throttle_scope = "refresh"
 
     def get_authenticate_header(self, _request):
         return 'Bearer realm="api"'

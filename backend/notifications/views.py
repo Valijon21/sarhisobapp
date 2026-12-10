@@ -33,7 +33,7 @@ class PushSubscriptionSerializer(serializers.Serializer):
 class BrowserPushView(APIView):
     permission_classes = (permissions.IsAuthenticated,)
 
-    def get(self, request):
+    def get(self, _request):
         return Response({"public_key": settings.WEB_PUSH_PUBLIC_KEY if browser_push_configured() else None})
 
     @transaction.atomic
@@ -44,7 +44,9 @@ class BrowserPushView(APIView):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
         session_id = request.auth.get("session_id") if request.auth else None
-        session = get_object_or_404(UserSession.objects.select_for_update(), pk=session_id, user=request.user, is_active=True)
+        session = get_object_or_404(
+            UserSession.objects.select_for_update(), pk=session_id, user=request.user, is_active=True
+        )
         endpoint = data["endpoint"]
         subscriptions = BrowserPushSubscription.objects.select_for_update()
         existing = subscriptions.filter(endpoint=endpoint).first()
@@ -76,6 +78,7 @@ class NotificationListView(APIView):
 
 class NotificationUnreadCountView(APIView):
     permission_classes = (permissions.IsAuthenticated,)
+    throttle_classes = ()  # polled every 2 minutes; a tab left open used up the user's daily request limit
 
     def get(self, request):
         count = Notification.objects.filter(user=request.user, show_in_app=True, is_read=False).count()
@@ -105,7 +108,9 @@ class NotificationMarkAllReadView(APIView):
 
     def post(self, request):
         # Update all unread notifications to read
-        unread_count = Notification.objects.filter(user=request.user, show_in_app=True, is_read=False).update(is_read=True)
+        unread_count = Notification.objects.filter(user=request.user, show_in_app=True, is_read=False).update(
+            is_read=True
+        )
 
         logger.info("Barcha bildirishnomalar o'qildi deb belgilandi", user=request.user.email, count=unread_count)
 

@@ -1,21 +1,19 @@
 from datetime import datetime, time, timedelta
 
-from django.db.models import Count
+from django.db.models import Count, Max
 from django.db.models.functions import TruncDate
 from django.utils import timezone
 
 from common.local_time import user_timezone
 from habits.models import Habit, HabitCompletion, RecurrenceType
+from habits.services import current_streak
 from reminders.models import Reminder, ReminderStatus
 from tasks.models import Task, TaskStatus
 
 
 def get_productivity_stats(user, range_type="week"):
     now = timezone.now()
-    if range_type == "month":
-        days_limit = 30
-    else:
-        days_limit = 7
+    days_limit = 30 if range_type == "month" else 7
 
     tz = user_timezone(user)
     end_date = timezone.localdate(now, tz)
@@ -48,7 +46,7 @@ def get_productivity_stats(user, range_type="week"):
     miss_rate = round((missed_reminders / triggered_count * 100), 1) if triggered_count > 0 else 0.0
 
     # 3. Habit Statistics
-    habits_qs = Habit.objects.filter(user=user)
+    habits_qs = Habit.objects.filter(user=user).annotate(last_completed=Max("completions__completed_date"))
     active_habits = habits_qs.count()
 
     # Streaks summary
@@ -58,7 +56,7 @@ def get_productivity_stats(user, range_type="week"):
             {
                 "id": str(habit.id),
                 "title": habit.title,
-                "streak_count": habit.streak_count,
+                "streak_count": current_streak(habit, habit.last_completed, end_date),
                 "recurrence_type": habit.recurrence_type,
             }
         )
@@ -70,8 +68,7 @@ def get_productivity_stats(user, range_type="week"):
 
     # Maximum possible completions in range = active_habits * days_limit
     possible_completions = sum(
-        (days_limit + 6) // 7 if habit.recurrence_type == RecurrenceType.WEEKLY else days_limit
-        for habit in habits_qs
+        (days_limit + 6) // 7 if habit.recurrence_type == RecurrenceType.WEEKLY else days_limit for habit in habits_qs
     )
     habit_compliance_rate = (
         round((completions_in_range / possible_completions * 100), 1) if possible_completions > 0 else 0.0
@@ -80,12 +77,16 @@ def get_productivity_stats(user, range_type="week"):
     # 4. Time series report data (daily logs)
     task_counts = dict(
         Task.objects.filter(user=user, status=TaskStatus.COMPLETED, updated_at__gte=start_at, updated_at__lt=end_at)
-        .annotate(day=TruncDate("updated_at", tzinfo=tz)).values("day").annotate(total=Count("id"))
+        .annotate(day=TruncDate("updated_at", tzinfo=tz))
+        .values("day")
+        .annotate(total=Count("id"))
         .values_list("day", "total")
     )
     habit_counts = dict(
         HabitCompletion.objects.filter(habit__user=user, completed_date__range=(start_date, end_date))
-        .values("completed_date").annotate(total=Count("id")).values_list("completed_date", "total")
+        .values("completed_date")
+        .annotate(total=Count("id"))
+        .values_list("completed_date", "total")
     )
     daily_history = []
     current_date = start_date

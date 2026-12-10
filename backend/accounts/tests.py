@@ -9,8 +9,12 @@ from django.urls import reverse
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient, APITestCase
+from rest_framework.throttling import AnonRateThrottle
+from rest_framework.views import APIView
+from rest_framework_simplejwt.tokens import RefreshToken
 
-from accounts.models import UserProfile
+from accounts.models import UserProfile, UserSession
+from accounts.views import RefreshSessionThrottle
 from common.telegram import get_otp_reply_markup
 
 User = get_user_model()
@@ -545,3 +549,38 @@ class TelegramLinkLoginTests(APITestCase):
         self.profile.refresh_from_db()
         self.assertNotEqual(self.profile.login_token_hash, token)
         self.assertEqual(self.profile.login_token_hash, UserProfile.hash_login_token(token))
+
+
+class SharedIPRateLimitTests(APITestCase):
+    def setUp(self):
+        cache.clear()
+
+    # Test settings switch throttling off; turn the per-IP limit back on, with room for a single request.
+    @patch.object(AnonRateThrottle, "rate", "1/hour", create=True)
+    @patch.object(APIView, "throttle_classes", [AnonRateThrottle])
+    def test_token_refresh_and_csrf_do_not_use_up_the_login_limit(self):
+        for _ in range(3):
+            self.assertEqual(self.client.post(reverse("token_refresh"), {}, format="json").status_code, 401)
+            self.assertEqual(self.client.get(reverse("csrf_token")).status_code, 200)
+
+        login = {"telegram_handle": "nobody"}
+        self.assertEqual(self.client.post(reverse("login"), login, format="json").status_code, 400)
+        self.assertEqual(self.client.post(reverse("login"), login, format="json").status_code, 429)
+
+    def test_token_refresh_is_limited_per_session_not_per_ip(self):
+        user = User.objects.create_user(username="refresher", email="refresher@example.local")
+
+        def new_session():
+            refresh = RefreshToken.for_user(user)
+            session = UserSession.objects.create(user=user, refresh_token_id=refresh["jti"])
+            refresh["session_id"] = str(session.id)
+            return str(refresh)
+
+        url = reverse("token_refresh")
+        with patch.dict(RefreshSessionThrottle.THROTTLE_RATES, {"refresh": "1/hour"}):
+            first = self.client.post(url, {"refresh": new_session()}, format="json")
+            self.assertEqual(first.status_code, 200)
+            again = self.client.post(url, {"refresh": first.data["refresh"]}, format="json")
+            self.assertEqual(again.status_code, 429)
+            # Another person behind the same IP still refreshes.
+            self.assertEqual(self.client.post(url, {"refresh": new_session()}, format="json").status_code, 200)

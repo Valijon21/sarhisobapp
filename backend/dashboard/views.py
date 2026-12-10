@@ -31,9 +31,11 @@ class TodayDashboardView(APIView):
         )
 
         # 2. Overdue Tasks (due past now, not completed / skipped, not today's tasks)
-        overdue_tasks = Task.objects.filter(user=user, due_at__lt=now).exclude(
-            status__in=[TaskStatus.COMPLETED, TaskStatus.SKIPPED]
-        ).exclude(due_at__gte=day_start, due_at__lt=day_end)
+        overdue_tasks = (
+            Task.objects.filter(user=user, due_at__lt=now)
+            .exclude(status__in=[TaskStatus.COMPLETED, TaskStatus.SKIPPED])
+            .exclude(due_at__gte=day_start, due_at__lt=day_end)
+        )
 
         # 3. Priority Tasks (High/Urgent priority, pending/in_progress)
         priority_tasks = Task.objects.filter(user=user, priority__in=[TaskPriority.HIGH, TaskPriority.URGENT]).exclude(
@@ -41,7 +43,7 @@ class TodayDashboardView(APIView):
         )
 
         # 4. Habits for today
-        habits_today = Habit.objects.filter(user=user)
+        habits_today = Habit.objects.filter(user=user).prefetch_related("completions")
 
         # 5. Next Pending Reminder (closest in the future)
         next_reminder = (
@@ -51,10 +53,7 @@ class TodayDashboardView(APIView):
         )
 
         # 6. All Pending Reminders (sorted by remind_at)
-        reminders_today = (
-            Reminder.objects.filter(user=user, status=ReminderStatus.PENDING)
-            .order_by("remind_at")
-        )
+        reminders_today = Reminder.objects.filter(user=user, status=ReminderStatus.PENDING).order_by("remind_at")
 
         # Serialized data
         tasks_today_serial = TaskSerializer(tasks_today, many=True).data
@@ -76,7 +75,6 @@ class TodayDashboardView(APIView):
                 "server_time": now.isoformat(),
             }
         )
-
 
 
 class UpcomingDashboardView(APIView):

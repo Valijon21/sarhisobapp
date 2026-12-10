@@ -134,9 +134,10 @@ REST_FRAMEWORK = {
         "rest_framework.throttling.ScopedRateThrottle",
     ],
     "DEFAULT_THROTTLE_RATES": {
-        "anon": "100/day",
+        "anon": "100/hour",
         "user": "1000/day",
         "auth": "10/minute",
+        "refresh": "60/hour",  # per session; a normal tab refreshes about 4 times an hour
     },
     "NUM_PROXIES": env.int("NUM_PROXIES", default=0),
     "EXCEPTION_HANDLER": "common.exceptions.global_exception_handler",

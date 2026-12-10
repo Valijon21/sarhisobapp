@@ -131,24 +131,19 @@ axios.interceptors.response.use(
             !originalRequest._retry
         ) {
             originalRequest._retry = true
-            const authStore = useAuthStore()
-
-            try {
-                if (!refreshPromise) {
-                    refreshPromise = axios.post('/api/auth/token/refresh/').then((response) => {
-                        refreshPromise = null
-                        return response.data
-                    }).catch((err) => {
-                        refreshPromise = null
-                        throw err
-                    })
-                }
-                await refreshPromise
-                return axios(originalRequest)
-            } catch (refreshErr) {
-                authStore.clearTokens()
-                return Promise.reject(refreshErr)
+            // Errors reject without logging out: only a 401 from the refresh itself (handled below) ends the
+            // session, not a network drop, a 429 or 5xx, or a failed retry of the original request.
+            if (!refreshPromise) {
+                refreshPromise = axios.post('/api/auth/token/refresh/').then((response) => {
+                    refreshPromise = null
+                    return response.data
+                }).catch((err) => {
+                    refreshPromise = null
+                    throw err
+                })
             }
+            await refreshPromise
+            return axios(originalRequest)
         } else if (
             error.response &&
             error.response.status === 401 &&
