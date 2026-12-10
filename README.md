@@ -150,3 +150,16 @@ Loyihani sozlash, uning arxitekturasi va foydalanish qo'llanmalari haqida o'zbek
 *   [Foydalanuvchi Qo'llanmasi (User Guide Uz)](USER_GUIDE_UZ.md)
 *   [Dastur Arxitekturasi (Architecture)](PROJECT_ARCHITECTURE_OVERVIEW.md)
 *   [Android Mobil Dastur (Android Guide)](android.md)
+
+### Running the bot, worker and beat on a Linux server
+
+`deploy/systemd/` has one unit per process. They assume the code in `/opt/sarhisob`, a virtualenv in `/opt/sarhisob/venv` and a `sarhisob` system user; change those paths if yours differ.
+
+```bash
+sudo cp deploy/systemd/sarhisob-*.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now sarhisob-bot sarhisob-worker sarhisob-beat
+journalctl -u sarhisob-bot -f
+```
+
+Run exactly one `sarhisob-beat` and one `sarhisob-bot` per bot token: two pollers on the same token break each other.
