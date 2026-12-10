@@ -63,7 +63,7 @@ backend/test.mp3
 .agents/
 AGENT_OPERATING_RULES.md
 docs/
-tasks/
+/tasks/
 TASK_INDEX.md
 
 # Local scripts and scratch folders
