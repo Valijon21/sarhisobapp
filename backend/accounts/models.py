@@ -1,6 +1,7 @@
 import hashlib
 import secrets
 from datetime import timedelta
+from typing import ClassVar
 
 from django.contrib.auth.models import AbstractUser
 from django.db import models
@@ -67,7 +68,7 @@ class UserSession(UUIDModel):
 
     class Meta:
         db_table = "user_session"
-        ordering = ("-created_at",)
+        ordering: ClassVar[list[str]] = ["-created_at"]
 
     def __str__(self):
         return f"Session {self.id} for {self.user.username}"
