@@ -87,6 +87,11 @@ ASGI_APPLICATION = "config.asgi.application"
 
 # Database
 DATABASES = {"default": env.db("DATABASE_URL", default=f"sqlite:///{BASE_DIR}/db.sqlite3")}
+# A relative SQLite path (sqlite:///db.sqlite3) would depend on where the process was started and
+# silently open a different file for the bot, Celery and the web server.
+_db_name = str(DATABASES["default"]["NAME"])
+if DATABASES["default"]["ENGINE"].endswith("sqlite3") and _db_name != ":memory:" and not Path(_db_name).is_absolute():
+    DATABASES["default"]["NAME"] = str(BASE_DIR / _db_name)
 
 # Password validation
 AUTH_PASSWORD_VALIDATORS = [
